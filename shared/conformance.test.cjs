@@ -108,6 +108,11 @@ test("both patch sets apply cleanly to pinned source and preserve shared scope, 
     execFileSync(process.execPath, [path.join(tmp, "windows/configure.cjs")], {
       cwd,
     });
+    const pkg = JSON.parse(fs.readFileSync(path.join(cwd, "package.json")));
+    if (dst === "mac-preview") {
+      assert.equal(pkg.productName, "Opensky");
+      assert.equal(pkg.build.appId, "app.opensky.desktop.dev");
+    } else assert.equal(pkg.productName, "Computer Use Preview");
     const read = (f) => fs.readFileSync(path.join(cwd, "app", f), "utf8");
     for (const f of ["main.js", "bar.js", "preload.js"])
       execFileSync(process.execPath, ["--check", "app/" + f], { cwd });
@@ -133,6 +138,15 @@ test("both patch sets apply cleanly to pinned source and preserve shared scope, 
     );
   }
   assert.equal(renderers[0], renderers[1]);
+});
+test("the Mac build keeps one stable identity across rebuilds", () => {
+  const { pick } = require("../mac/signing.cjs");
+  const id = "A".repeat(40);
+  assert.equal(
+    pick(`  1) ${"B".repeat(40)} "Other"\n  2) ${id} "Apple Development: x (Y)"\n`),
+    id,
+  );
+  assert.equal(pick("     0 valid identities found"), undefined);
 });
 test("a duplicate arriving during review invalidates the proposal", async () => {
   const { ctx } = fixture();

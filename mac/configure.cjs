@@ -32,6 +32,11 @@ module.exports = (patch) => {
     "    packagedWhisper();",
     `
     Object.assign(config,{provider:"chatgpt",models:{chatgpt:"gpt-6-luna"},voice:true,onboarded:true});
+    if(process.argv.includes("--permission-status")){
+      const p=require("electron").systemPreferences;
+      console.log(JSON.stringify({accessibility:p.isTrustedAccessibilityClient(false),screen:p.getMediaAccessStatus("screen"),microphone:p.getMediaAccessStatus("microphone")}));
+      return app.exit(0);
+    }
     if(process.argv.includes("--import-jev-key")){
       try {
         const key=fs.readFileSync(0,"utf8").trim();
@@ -45,7 +50,7 @@ module.exports = (patch) => {
   main(
     "function change(name, value) {",
     `function change(name, value) {
-    if (["oneWindow","reviewMode","automaticUpdates","autoListen","localVoice"].includes(name)) throw Error("Locked in Computer Use Preview.");`,
+    if (["oneWindow","reviewMode","automaticUpdates","autoListen","localVoice"].includes(name)) throw Error("Locked in this preview.");`,
   );
   main(
     "function write(next) {",

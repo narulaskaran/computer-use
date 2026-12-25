@@ -7,6 +7,8 @@ assert(
     process.arch === "arm64" &&
     process.versions.node.startsWith("24."),
 );
+const { identity } = require("./signing.cjs");
+const signer = identity();
 const root = path.resolve(__dirname, "../.deps"),
   src = path.join(root, "opensky"),
   out = path.join(root, "mac-preview");
@@ -56,13 +58,14 @@ for (const name of [
   exec(process.execPath, "--check", "app/" + name);
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
 exec("node_modules/.bin/electron-builder", "--dir", "--arm64");
-const bundle = "dist/mac-arm64/Computer Use Preview.app";
+const bundle = "dist/mac-arm64/Opensky.app";
 exec(
   "codesign",
   "--force",
   "--deep",
+  "--timestamp=none",
   "--sign",
-  "-",
+  signer,
   "--entitlements",
   "packaging/entitlements.mac.plist",
   bundle,

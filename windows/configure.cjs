@@ -14,7 +14,9 @@ Object.assign(pkg, {
   productName: "Computer Use Preview",
 });
 if (macPreview) {
-  pkg.build.appId = "dev.computeruse.preview";
+  // Update the existing Opensky install in place so its permissions carry over.
+  pkg.productName = "Opensky";
+  pkg.build.appId = "app.opensky.desktop.dev";
   pkg.build.extraResources = [{ from: "LICENSE", to: "OPENSKY-LICENSE.txt" }];
 } else delete pkg.build;
 fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
