@@ -34,6 +34,12 @@ try {
   });
   // Upstream checks its own package file. Ours only differs in the app's name.
   fs.writeFileSync(path.join(cwd, "package.json"), pkg);
+  // Which apps are installed must not decide the result. CI Macs have Edge, for one.
+  const apps = path.join(cwd, "app/apps.cjs"),
+    code = fs.readFileSync(apps, "utf8"),
+    fixed = code.replace("list = installed()", 'list = ["Obsidian"]');
+  assert.notEqual(fixed, code);
+  fs.writeFileSync(apps, fixed);
   // Our build turns upstream updates off, so their tests would wait forever.
   const files = fs
     .readdirSync(path.join(cwd, "test"))
