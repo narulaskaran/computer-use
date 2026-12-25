@@ -4,6 +4,7 @@
 Start with a small set of changes to Opensky desktop on Windows. Keep the planner portable.
 Bring up macOS after the Windows safety and reliability checks pass.
 
+- [Windows preview and live checks](windows.md)
 - [Development plan](plan.md)
 - [Stock desktop tests](desktop.md)
 - [Capture and provider boundaries](capture.md)

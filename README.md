@@ -1,7 +1,7 @@
 # Computer Use
 
 A Windows-first experiment in voice and screen control, with macOS planned. See [the decision](kb/README.md)
-and [implementation plan](kb/plan.md). The current prototype runs offline against a simulated desktop.
+and [implementation plan](kb/plan.md). See the [Windows build and practice guide](kb/windows.md) for the live preview. The comparison below runs offline against a simulated desktop.
 
 ## Reproduce the comparison
 

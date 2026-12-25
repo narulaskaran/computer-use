@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'"
+  />
+  <title>Computer Use | Practice</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f7f6f1;
+      color: #193432;
+      font:
+        16px/1.55 "Segoe UI",
+        sans-serif;
+    }
+    main {
+      max-width: 660px;
+      margin: auto;
+      padding: 38px 44px;
+    }
+    header,
+    section,
+    footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header {
+      font: 600 12px "Segoe UI";
+      letter-spacing: 2px;
+      color: #35675e;
+    }
+    header span {
+      letter-spacing: 0;
+      font-weight: 500;
+    }
+    h1 {
+      font: 600 34px/1.1 "Segoe UI";
+      letter-spacing: -1px;
+      margin: 30px 0 12px;
+    }
+    p {
+      margin: 0;
+      color: #536560;
+    }
+    kbd,
+    code {
+      font:
+        14px Consolas,
+        monospace;
+      background: #e5eae3;
+      border-radius: 5px;
+      padding: 3px 6px;
+      color: #183e37;
+    }
+    ol {
+      padding-left: 22px;
+      margin: 18px 0 28px;
+    }
+    li {
+      padding: 4px 0 4px 5px;
+    }
+    section {
+      padding: 26px 30px;
+      border: 1px solid #cbd8cc;
+      background: white;
+      border-radius: 16px;
+    }
+    strong {
+      display: block;
+      font-size: 23px;
+      margin-bottom: 4px;
+    }
+    button {
+      font: 600 16px "Segoe UI";
+      padding: 12px 28px;
+      background: #12614f;
+      color: white;
+      border: none;
+      border-radius: 9px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #094837;
+    }
+    button:focus-visible {
+      outline: 3px solid #bb7141;
+      outline-offset: 4px;
+    }
+    footer {
+      margin-top: 18px;
+      font-size: 14px;
+      color: #536560;
+    }
+  </style>
+  <main>
+    <header>
+      COMPUTER USE <span>Windows preview &nbsp; / &nbsp; Local practice</span>
+    </header>
+    <h1>Try a numbered click</h1>
+    <p>
+      Keep this window focused. Open the command bar with
+      <kbd>Ctrl + Alt + Space</kbd>.
+    </p>
+    <ol>
+      <li>Type <code>use this window</code> and press Enter.</li>
+      <li>Open the bar again and enter <code>show numbers</code>.</li>
+      <li>
+        Enter <code>click 1</code> if Next is labeled 1. Use the number you see.
+      </li>
+    </ol>
+    <section>
+      <div aria-live="polite">
+        <strong>Ready to try</strong>
+        <p id="detail">Next changes only this practice card.</p>
+      </div>
+      <button>Next</button>
+    </section>
+    <footer>
+      <span>Approve only the intended button.</span
+      ><span>Press Esc to stop an action.</span>
+    </footer>
+  </main>
+  <script src="practice.js"></script>
+</html>

@@ -5,6 +5,8 @@ Scope is general voice and screen control. List review is one test among several
 
 ## 1. Establish a Windows baseline
 
+**Tested here, 2026-12-24.** [Live fixture and build results](windows.md). The scoped capture, button invocation and resize test passed. Other checks below remain open.
+
 - Pin the upstream revision in the root README. Keep upstream changes as small reviewed patches against
   that checkout. Retain the MIT notice. Use separate app identity, profile and no upstream auto-update.
 - Run stock and patched builds with a disposable browser page and scratch editor. First use typed
