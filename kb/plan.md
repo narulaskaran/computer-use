@@ -2,7 +2,7 @@
 
 **Status, 2026-12-25.** The Mac app is installed and in use. See [its notes](mac-preview.md) for results and
 decisions. The user replaced the one-window, approve-everything scope below with whole-computer control and
-approval only for steps that matter. Next is the same build on Windows, which is untested there.
+approval only for steps that matter. The same build runs on Windows and passed the [same live test](windows.md#results), five runs of each task.
 The rest of this page is the original plan. Its safety checks still apply.
 
 2026-12-24 ? **Our estimate** based on [offline results](architecture.md) and [capture review](capture.md).

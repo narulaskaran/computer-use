@@ -2,7 +2,7 @@
 
 2026-12-25. Current decision: patch a pinned Opensky rather than build our own app. Named controls are clicked
 locally, Jev handles short unclear commands, and GPT-6 Luna looks at the screen for the rest.
-The Mac app is installed and tested. The same build for Windows is untested there.
+The Mac and Windows apps are installed and passed the same live test, with synthetic speech and our own test pages.
 
 - [Mac app, privacy and results](mac-preview.md) and [Mac test results](macos.md)
 - [Windows app and earlier checks](windows.md)
