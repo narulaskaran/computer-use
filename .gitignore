@@ -1,0 +1,12 @@
+.deps/
+node_modules/
+.env*
+kb/local*
+kb/transcripts/
+kb/alternatives.md
+kb/budget-buddy.md
+kb/hover.md
+kb/models.md
+kb/privacy.md
+kb/skydive.md
+kb/tests/
