@@ -138,6 +138,27 @@ test("both patch sets apply cleanly to pinned source and preserve shared scope, 
     );
   }
   assert.equal(renderers[0], renderers[1]);
+  // macOS draws a sharing pill over the title bar buttons while capturing.
+  const compare = `
+    const M=require("node:module"),load=M._load;
+    const image=(px,w,h)=>({getSize:()=>({width:w,height:h}),toBitmap:()=>{
+      const b=Buffer.alloc(w*h*4);for(let y=0;y<h;y++)for(let x=0;x<w;x++)b[(y*w+x)*4]=px(x,y)?255:0;return b;},
+      crop:r=>image((x,y)=>px(x+r.x,y+r.y),r.width,r.height)});
+    const change={plain:()=>false,pill:(x,y)=>x<72&&y<26,body:(x,y)=>x>200&&x<240&&y>200&&y<240};
+    M._load=(n,...a)=>n==="electron"?{nativeImage:{createFromDataURL:n=>image(change[n],560,460)}}:load(n,...a);
+    const {patchMatches:p}=require("./app/controls/review.js");
+    const area={x:0,y:0,w:1000,h:1000},frame={width:560,height:460},press={action:"press"};
+    console.log(JSON.stringify([p("plain","pill",press,area),p("plain","pill",press,area,frame),p("plain","body",press,area,frame),
+      p("plain","pill",{action:"click",x:50,y:30},null,frame),p("plain","pill",{action:"click",x:200,y:60},null,frame)]))`;
+  assert.deepEqual(
+    JSON.parse(
+      execFileSync(process.execPath, ["-e", compare], {
+        cwd: path.join(tmp, ".deps/mac-preview"),
+        encoding: "utf8",
+      }),
+    ),
+    [false, true, false, false, true],
+  );
 });
 test("the Mac build keeps one stable identity across rebuilds", () => {
   const { pick } = require("../mac/signing.cjs");
@@ -156,6 +177,27 @@ test("a duplicate arriving during review invalidates the proposal", async () => 
     assert.fail("stale approval");
   };
   await assert.rejects(route("next please", ctx), /Controls changed/);
+});
+test("title bar buttons leaving during review do not block approval, a covering control does", async () => {
+  const close = {
+    ...item,
+    name: "Close",
+    target: { window: "fixture", control: { id: "close" } },
+  };
+  for (const [latest, allowed] of [
+    [[item], true],
+    [[close, item], false],
+  ]) {
+    const { ctx } = fixture();
+    ctx.map = async () => [item, close];
+    ctx.select = async (chosen, recheck) => {
+      ctx.map = async () => latest;
+      await recheck();
+      return "clicked";
+    };
+    if (allowed) assert.equal(await route("next please", ctx), "clicked");
+    else await assert.rejects(route("next please", ctx), /Controls changed/);
+  }
 });
 test("untrusted decisions never supply actions or coordinates", async () => {
   for (const target of [

@@ -33,13 +33,10 @@ async function decide(ctx, state, target) {
   );
 }
 const norm = (s) => s.trim().toLowerCase();
+const windowButton = (i) =>
+  i.role === "button" && /^(close|minimize|zoom|full screen)$/i.test(i.name);
 const buttons = (items) =>
-  items.filter(
-    (i) =>
-      i.role === "button" &&
-      i.name &&
-      !/^(close|minimize|zoom|full screen)$/i.test(i.name),
-  );
+  items.filter((i) => i.role === "button" && i.name && !windowButton(i));
 const identity = (i) => [
   i.target.window,
   i.target.control.id,
@@ -49,7 +46,9 @@ const identity = (i) => [
   i.w,
   i.h,
 ];
-const signature = (items) => JSON.stringify(items.map(identity));
+// macOS hides the title bar buttons behind a sharing pill during capture.
+const signature = (items) =>
+  JSON.stringify(items.filter((i) => !windowButton(i)).map(identity));
 const unclear = "No unique match. Say “show numbers” or rephrase.";
 async function route(text, ctx) {
   const prompt = text.trim();
@@ -145,7 +144,12 @@ async function route(text, ctx) {
     await ctx.check();
     const latest = await ctx.map();
     await ctx.check();
-    if (signature(latest) !== signature(fresh))
+    const target = ctx.hit(latest, item.x, item.y);
+    if (
+      signature(latest) !== signature(fresh) ||
+      !target ||
+      signature([target]) !== signature([item])
+    )
       throw Error("Controls changed during review. Ask again.");
   });
 }
