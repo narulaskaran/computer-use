@@ -75,4 +75,28 @@ with a different source suffix. No fallback to title matching or display capture
 The [stock Electron benchmark](https://github.com/saadkamal/opensky/blob/1740d9ebdb0a1999cabd8ae53bee2277654dc150/scripts/desktop-bench-window.js)
 also passed. The shortcut opened the packaged command bar with One window only shown.
 The live fixture exercises the packaged modules directly. The complete interactive numbered-click flow,
-other apps, physical microphone, end-to-end spoken control, additional DPI settings and macOS remain unverified.
+other apps, physical microphone, additional DPI settings and macOS remain unverified.
+
+## Command bar regression check
+
+**Tested here, 2026-12-24.** [Integrated check](../windows/check-flow.cjs) and direct Windows UI
+test of the packaged preview. The window selection command closed the Windows accessibility reader
+and then attempted to read focus before the replacement was ready. The same failure followed
+clearing the number overlay. Both failures returned the selection instructions. The
+[Windows patch](../windows/configure.cjs) waits for reader startup and rechecks the foreground
+window and request lifetime. Selection notes stay visible. Dictation prompts for Enter.
+
+With a disposable green window, synthetic speech produced both expected drafts. Submitting
+Show numbers displayed badge 1. Submitting What does the button say returned Next from Codex.
+The packaged preview also passed the same commands via keyboard with the Practice window.
+The shortcut brings up a separate floating bar. Replies appear there as text.
+
+For a repeat run, quit the preview. From the repository root in Windows PowerShell, with
+ELECTRON_RUN_AS_NODE unset, run the following. Focus the green test window when it opens.
+The last command sends the test window and question to Codex. Omit --live for local checks.
+Omit --speech and the first step for typed commands only.
+
+```powershell
+.\windows\fixtures.ps1
+& .\.deps\opensky\node_modules\electron\dist\electron.exe "$PWD\windows\check-flow.cjs" --speech --live | Out-Host
+```

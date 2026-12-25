@@ -112,3 +112,47 @@ patch(
   $("stop").setAttribute("aria-label",$("stop").title);
   $("stop").hidden =`,
 );
+// Stop invalidates the Windows UIA reader. Wait for its replacement before
+// reading focus, retaining the original window and session checks.
+patch(
+  "app/main.js",
+  "    await windowOnly.select(intended);",
+  `
+    if (windows) await guard.access.warm(guard.signal);
+    if (token !== epoch) return;
+    await windowOnly.select(intended);`,
+);
+patch(
+  "app/main.js",
+  "      const intended = await (",
+  `
+      const beforeWarm = windows && frontNow();
+      if (windows) await guard.access.warm(guard.signal);
+      if (bar.isDestroyed() || token !== epoch) return;
+      const intended = await (`,
+);
+patch(
+  "app/main.js",
+  "      candidate = intended;",
+  `
+      candidate = !windows || (beforeWarm && beforeWarm === frontNow()) ? intended : undefined;`,
+);
+patch(
+  "app/main.js",
+  "    const before = linux ? null : await identifyWindow();",
+  `
+    const before = linux ? null : await identifyWindow();
+    // Clearing a numbered overlay also releases the UIA reader.
+    if (windows && before) await guard.access.warm(guard.signal);`,
+);
+patch(
+  "app/bar.js",
+  '  if (kind === "missed" && !text)',
+  `
+  if (prefs?.oneWindow && kind === "note" && text) {
+    show("idle");
+    showReply(text);
+    return announce(text);
+  }
+  if (kind === "missed" && !text)`,
+);

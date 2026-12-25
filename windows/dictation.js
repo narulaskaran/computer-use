@@ -31,6 +31,9 @@ async function finishLocal() {
     dictation = null;
     show("idle");
     input.value = text;
+    const prompt = "Review the transcript, then press Enter to send.";
+    openSheet("draft", h("p.sp2", null, prompt));
+    announce(prompt);
     refresh();
     input.focus();
   } catch (err) {

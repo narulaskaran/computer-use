@@ -27,8 +27,14 @@ app.whenReady().then(async () => {
     bounds: w.getBounds(),
   });
   process.on("message", (msg) => {
+    if (msg === "handoff" && w.isFocused()) {
+      const ok = require("../.deps/opensky/node_modules/koffi")
+        .load("user32.dll")
+        .func("int AllowSetForegroundWindow(uint32_t)")(process.ppid);
+      process.send({ ok });
+    }
     if (msg === "resize") w.setSize(600, 400);
     if (msg === "exit") app.quit();
   });
 });
-setTimeout(() => app.exit(2), 25000);
+setTimeout(() => app.exit(2), 45000);

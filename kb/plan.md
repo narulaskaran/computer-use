@@ -18,7 +18,7 @@ Scope is general voice and screen control. List review is one test among several
 ## 2. First working interaction
 
 **Tested here, 2026-12-24.** [Local dictation and Codex image checks](windows.md#local-speech-and-codex)
-passed separately. Try the combined flow with the practice window before testing real content.
+passed. The [combined test](windows.md#command-bar-regression-check) passed with synthetic speech and a real Codex response. Physical microphone testing remains open.
 
 - Pin one window, navigate a page, select a uniquely named control, verify the result, then stop.
   Use Page Down only for page navigation. Defer wheel gestures until they can be scoped.
