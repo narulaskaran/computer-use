@@ -100,3 +100,19 @@ Omit --speech and the first step for typed commands only.
 .\windows\fixtures.ps1
 & .\.deps\opensky\node_modules\electron\dist\electron.exe "$PWD\windows\check-flow.cjs" --speech --live | Out-Host
 ```
+
+## Verified button clicks (2026-12-24)
+
+**Tested here.** The Windows preview displayed the one-window restriction on the practice task.
+The exact rejected action was not logged. The [upstream guard](https://github.com/saadkamal/opensky/blob/1740d9ebdb0a1999cabd8ae53bee2277654dc150/app/controls/guard.js#L710-L729)
+rejects scoped clicks without a verified button center. A plain click without coordinates is also unsupported.
+
+[Local button resolution](../windows/button.cjs) uses a unique exact Windows accessibility label
+for **Click Next**, or requires exactly one button for **Click the button**. The [integration](../windows/configure.cjs)
+checks overlap, selects the native target and uses the existing reviewed action path. If the target is
+ambiguous it requests numbered choices. No raw pointer fallback is enabled.
+
+In the packaged Windows UI, typed **Click Next** opened a review for Next. Allow changed the card to
+**Click received** and the button to Reset. **Click the button** then requested Reset. Allow restored
+**Ready to try** and Next. No physical microphone was used. Four [regression tests](../windows/button.test.cjs)
+passed with `node --test windows/button.test.cjs`. Other apps may expose custom controls without a native button action.
