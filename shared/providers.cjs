@@ -1,7 +1,11 @@
 // Opt-in only. Fixed prompts and upstream's public PNG. No desktop driver.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const preview = require("../.deps/mac-preview/app/preview.cjs");
+const preview = require(
+  process.platform === "win32"
+    ? "../.deps/ComputerUse-win/resources/app/app/preview.cjs"
+    : "../.deps/mac-preview/app/preview.cjs",
+);
 const item = {
   name: "Next",
   role: "button",

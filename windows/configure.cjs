@@ -179,44 +179,6 @@ patch(
   }
   if (kind === "missed" && !text)`,
 );
-if (!macPreview) {
-  fs.copyFileSync(path.join(__dirname, "button.cjs"), "app/button.cjs");
-  patch(
-    "app/main.js",
-    "  if (command === undefined) numbers.clear();",
-    `
-  const {buttonRequest,resolveButton}=require("./button.cjs");
-  const names=windows && windowOnly.active ? buttonRequest(input,command) : null;
-  if (names) command=undefined;
-  if (command === undefined) numbers.clear();`,
-  );
-  patch(
-    "app/main.js",
-    "  if (!saved && !step && !configured() && !target) {",
-    "  if (!names && !saved && !step && !configured() && !target) {",
-  );
-  patch(
-    "app/main.js",
-    "    if (saved) {",
-    `    if (names) {
-      const signal=guard.signal;
-      const items=await guard.map({named:true});
-      signal.throwIfAborted();
-      const item=resolveButton(items,names,require("./controls/map").hit);
-      if (!item) {
-        const hint=await navigate("show");
-        if (token===epoch) finish("No unique button matched. "+hint,"note");
-        return;
-      }
-      await guard.select(item);
-      signal.throwIfAborted();
-      await act([{action:"click",x:item.x,y:item.y}]);
-      if(token===epoch) finish("Clicked "+item.name,"note");
-      return;
-    }
-    if (saved) {`,
-  );
-}
 patch(
   "app/main.js",
   "  windowOnly.clear();",
@@ -277,4 +239,5 @@ patch(
   'typed ? tr("Send") : prefs?.oneWindow ? "Start continuous voice (auto-send after a pause)" : tr("Start listening")',
 );
 
+require("../shared/configure.cjs")(patch);
 if (macPreview) require("../mac/configure.cjs")(patch);

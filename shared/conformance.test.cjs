@@ -49,6 +49,17 @@ test("routing sends labels only and binds the selected ID", async () => {
     request: "move forward",
   });
 });
+test("an exact button name stays local, an ambiguous one is not guessed", async () => {
+  const { ctx, events } = fixture();
+  await route("Click Next", ctx);
+  assert.deepEqual(events, ["Next"]);
+  ctx.map = async () => [
+    item,
+    { ...item, target: { window: "fixture", control: { id: "2" } } },
+  ];
+  await route("Click Next", ctx);
+  assert.equal(events.length, 2, "asked Jev, no click");
+});
 test("Stop is local and late decisions cannot act", async () => {
   const { ctx, events } = fixture();
   ctx.fetch = async () => {
@@ -99,7 +110,8 @@ test("both patch sets apply cleanly to pinned source and preserve shared scope, 
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   for (const f of ["windows", "mac", "shared"])
     fs.cpSync(path.join(root, f), path.join(tmp, f), { recursive: true });
-  const renderers = [];
+  const renderers = [],
+    mains = [];
   for (const dst of ["ComputerUse-win/resources/app", "mac-preview"]) {
     const cwd = path.join(tmp, ".deps", dst);
     fs.mkdirSync(cwd, { recursive: true });
@@ -130,14 +142,25 @@ test("both patch sets apply cleanly to pinned source and preserve shared scope, 
       read("window-only.js"),
       fs.readFileSync(path.join(src, "app/window-only.js"), "utf8"),
     );
-    renderers.push(
-      read("bar.js").replace(
-        '"One window · Jev / Ask Luna"',
-        'tr("One window only")',
-      ),
+    assert(read("main.js").includes('models:{chatgpt:"gpt-6-luna"}'));
+    for (const f of ["preview.cjs", "router.cjs", "button.cjs"])
+      assert.equal(
+        read(f),
+        fs.readFileSync(path.join(root, "shared", f), "utf8"),
+      );
+    // Only these native lines may differ between the two apps.
+    mains.push(
+      read("main.js")
+        .replace('app.setAppUserModelId("dev.computeruse.preview");\n', "")
+        .replace(
+          /\n  patchMatches: \(old, now, step, area\) =>\n.*/,
+          "\n  patchMatches,",
+        ),
     );
+    renderers.push(read("bar.js"));
   }
   assert.equal(renderers[0], renderers[1]);
+  assert.equal(mains[0].replace(/\s+/g, " "), mains[1].replace(/\s+/g, " "));
   // macOS draws a sharing pill over the title bar buttons while capturing.
   const compare = `
     const M=require("node:module"),load=M._load;
@@ -164,7 +187,9 @@ test("the Mac build keeps one stable identity across rebuilds", () => {
   const { pick } = require("../mac/signing.cjs");
   const id = "A".repeat(40);
   assert.equal(
-    pick(`  1) ${"B".repeat(40)} "Other"\n  2) ${id} "Apple Development: x (Y)"\n`),
+    pick(
+      `  1) ${"B".repeat(40)} "Other"\n  2) ${id} "Apple Development: x (Y)"\n`,
+    ),
     id,
   );
   assert.equal(pick("     0 valid identities found"), undefined);

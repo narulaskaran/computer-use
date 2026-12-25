@@ -54,6 +54,7 @@ for (const name of [
   "preload.js",
   "preview.cjs",
   "router.cjs",
+  "button.cjs",
 ])
   exec(process.execPath, "--check", "app/" + name);
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";

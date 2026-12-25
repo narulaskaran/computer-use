@@ -18,8 +18,8 @@ function buttonRequest(text, number) {
   return names;
 }
 
-function resolveButton(items, names, hit) {
-  const candidates = items.filter(
+function resolveButton(items, names, hit, choices = items) {
+  const candidates = choices.filter(
     (item) =>
       item.role === "button" &&
       (!names.length || names.includes(item.name.toLowerCase())),

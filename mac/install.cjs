@@ -30,8 +30,12 @@ if (fs.existsSync(app)) {
 fs.renameSync(next, app);
 // Launch through LaunchServices so macOS reports the app's own permissions.
 const out = path.join(fs.mkdtempSync(os.tmpdir() + "/opensky-"), "status");
-run("open", ["-W", "-n", "--stdout", out, app, "--args", "--permission-status"], {
-  timeout: 30000,
-});
+run(
+  "open",
+  ["-W", "-n", "--stdout", out, app, "--args", "--permission-status"],
+  {
+    timeout: 30000,
+  },
+);
 console.log("Permissions: " + fs.readFileSync(out, "utf8").trim());
 run("open", [app]);
