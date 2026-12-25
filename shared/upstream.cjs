@@ -40,6 +40,13 @@ try {
     fixed = code.replace("list = installed()", 'list = ["Obsidian"]');
   assert.notEqual(fixed, code);
   fs.writeFileSync(apps, fixed);
+  // This server would listen on every network, so Windows Firewall would ask
+  // about it. Only this computer talks to it.
+  const proxy = path.join(cwd, "test/proxy.test.js"),
+    open = fs.readFileSync(proxy, "utf8"),
+    closed = open.replace("own.listen(0);", 'own.listen(0, "127.0.0.1");');
+  assert.notEqual(closed, open);
+  fs.writeFileSync(proxy, closed);
   // Our build turns upstream updates off, so their tests would wait forever.
   const files = fs
     .readdirSync(path.join(cwd, "test"))

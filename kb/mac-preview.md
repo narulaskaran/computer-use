@@ -57,7 +57,7 @@ Afterwards only the end-of-speech pause changed (back to 1.2 seconds) and voice,
 | Several steps, through Luna | 5/5 | 6.9 s |
 
 No run clicked something it should not have. Jev routing chose no wrong action in 26 phrases. It passed 3 or 4 of
-them on to Luna, which is slower but safe. The patched app passed 1,561 upstream tests, and 4 differ on purpose.
+them on to Luna, which is slower but safe. The patched app passed 1,562 upstream tests, and 3 differ on purpose.
 The plan asks for 20 runs of each task. Only five have been done.
 
 ## Decision log

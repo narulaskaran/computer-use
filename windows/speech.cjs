@@ -26,7 +26,9 @@ module.exports = (out) => {
   const source = fs.existsSync(zip) ? zip : zip + ".part";
   assert.equal(digest(source), expected, "Unexpected Opensky release archive");
   if (source !== zip) fs.renameSync(source, zip);
-  execFileSync("tar.exe", ["-xf", zip, "-C", out, "resources/whisper"]);
+  // Git for Windows puts its own tar first on PATH. It reads "D:" as a host.
+  const tar = path.join(process.env.SystemRoot, "System32/tar.exe");
+  execFileSync(tar, ["-xf", zip, "-C", out, "resources/whisper"]);
   const { model, modelDigest } = require("../.deps/opensky/app/whisper");
   assert.equal(digest(path.join(out, "resources/whisper", model)), modelDigest);
 };

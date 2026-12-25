@@ -318,3 +318,15 @@ test("the Mac build keeps one stable identity across rebuilds", () => {
   );
   assert.equal(pick("     0 valid identities found"), undefined);
 });
+test("the Windows build unpacks speech with the tar that knows drive letters", () => {
+  // Git's tar comes first on many PATHs and takes "D:" for a remote host.
+  const code = fs.readFileSync(path.join(root, "windows/speech.cjs"), "utf8");
+  assert.match(code, /SystemRoot, "System32\/tar\.exe"/);
+  assert.doesNotMatch(code, /execFileSync\(\s*"tar/);
+});
+test("the live gate asks Windows which window is in front", () => {
+  // Electron's isFocused() stays true behind another program's dialog.
+  const code = fs.readFileSync(path.join(__dirname, "live.cjs"), "utf8");
+  assert.match(code, /GetForegroundWindow/);
+  assert.match(code, /focused: front\(\)/);
+});

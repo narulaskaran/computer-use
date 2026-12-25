@@ -21,7 +21,7 @@ else
     .finally(() => process.exit());
 
 function fixture() {
-  const { app, BrowserWindow, screen } = require("electron");
+  const { app, BrowserWindow, globalShortcut, screen } = require("electron");
   app.setPath("userData", process.env.LIVE_PROFILE + "/fixture");
   app.commandLine.appendSwitch("force-renderer-accessibility");
   const page = ({ labels = [], html = "", color }) =>
@@ -74,6 +74,30 @@ function fixture() {
       "white",
     );
     let w = target;
+    // Windows only lets the program that got the last key press come forward,
+    // and Electron's isFocused() doesn't say whether it did. So press a key
+    // that no keyboard has, which only we hear, and ask Windows itself.
+    let front = () => w.isFocused(),
+      forward = async () => {
+        app.focus({ steal: true });
+        w.focus();
+      },
+      allow = () => {};
+    if (win) {
+      const user = require("../.deps/opensky/node_modules/koffi").load("user32.dll");
+      const active = user.func("intptr_t GetForegroundWindow()"),
+        press = user.func("void keybd_event(uint8_t, uint8_t, uint32_t, uintptr_t)"),
+        let_ = user.func("int AllowSetForegroundWindow(uint32_t)");
+      const F24 = 0x87;
+      assert(globalShortcut.register("F24", () => w.focus()), "F24 is taken");
+      front = () =>
+        BigInt(active()) === w.getNativeWindowHandle().readBigInt64LE();
+      forward = async () => {
+        press(F24, 0, 0, 0);
+        press(F24, 0, 2, 0);
+      };
+      allow = (pid) => assert(let_(pid), "could not pass on the focus");
+    }
     const read = (code, from = w) => from.webContents.executeJavaScript(code);
     process.on("disconnect", () => app.exit());
     process.on("message", async ([op, arg]) => {
@@ -93,22 +117,27 @@ function fixture() {
         }
       }
       if (["load", "focus"].includes(op))
-        for (let i = 0; i < 6 && !(i && w.isFocused()); i++) {
-          app.focus({ steal: true });
-          w.focus();
+        for (let i = 0; i < 6 && !(i && front()); i++) {
+          await forward();
           await wait(250);
         }
+      // What starting the app a second time does for the running one.
+      if (op === "focus" && front()) allow(arg);
       if (op === "swap")
         await read("document.body.prepend(document.querySelectorAll('button')[1]);0");
       if (op === "hide") w.hide();
       const { bounds } = screen.getPrimaryDisplay();
       const at = cover.getBounds();
       process.send({
-        focused: w.isFocused(),
+        focused: front(),
         covered:
           w === cover &&
           cover.isVisible() &&
-          ["x", "y", "width", "height"].every((k) => at[k] === bounds[k]) &&
+          // Windows makes it a pixel larger. Every pixel still has to be covered.
+          at.x <= bounds.x &&
+          at.y <= bounds.y &&
+          at.x + at.width >= bounds.x + bounds.width &&
+          at.y + at.height >= bounds.y + bounds.height &&
           screen.getAllDisplays().length === 1,
         clicks: await read("clicks"),
         at: w === cover && [at, bounds],
@@ -162,7 +191,9 @@ function agent() {
       "utf8",
     ),
   );
-  const key = safeStorage.decryptString(Buffer.from(routerSecret, "base64"));
+  const key =
+    routerSecret &&
+    safeStorage.decryptString(Buffer.from(routerSecret, "base64"));
   T.route = async (text, names) => {
     const items = names.map((name, i) => ({
       name,
@@ -398,6 +429,7 @@ async function main() {
     await wait(1500);
     await inApp(`(${agent})()`);
     await inBar(microphone);
+    const pid = await inApp("process.pid");
 
     // Waits for the answer to one request, and answers a question about it.
     async function outcome({ decide, onReview, limit = 9000 } = {}) {
@@ -424,7 +456,7 @@ async function main() {
       }
     }
     async function command(text, opts = {}) {
-      assert((await ask("focus")).focused, "fixture lost focus");
+      assert((await ask("focus", pid)).focused, "fixture lost focus");
       await inApp("T.open()");
       for (let i = 0; i < 60 && !(await inApp("T.focused()")); i++)
         await wait(50);
@@ -466,7 +498,7 @@ async function main() {
       voice: {
         labels: ["Back", "Next"],
         async go() {
-          assert((await ask("focus")).focused, "fixture lost focus");
+          assert((await ask("focus", pid)).focused, "fixture lost focus");
           const before = await inBar("results.length=0;mics");
           await inApp("T.key()");
           for (let i = 0; i < 100 && !(await inBar("voice&&audioReady")); i++)
