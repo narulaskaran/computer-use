@@ -1,5 +1,7 @@
-// Live gate for the installed app: real permissions, native input and Jev calls.
-// Usage: node shared/live.cjs [repetitions] [task]. Uses a temporary profile and two disposable windows.
+// Live gate for the installed app: real permissions, native input, Jev and Luna.
+// Usage: node shared/live.cjs [repetitions] [task,task]. It uses a temporary
+// profile and disposable windows, and takes the keyboard while it runs.
+// Pictures reach Luna only while a test page covers the whole display.
 const assert = require("node:assert/strict"),
   fs = require("node:fs"),
   os = require("node:os"),
@@ -7,6 +9,7 @@ const assert = require("node:assert/strict"),
   { once } = require("node:events"),
   { setTimeout: wait } = require("node:timers/promises"),
   { spawn, spawnSync, execFileSync: run } = require("node:child_process");
+const win = process.platform === "win32";
 
 if (process.versions.electron) fixture();
 else
@@ -18,65 +21,101 @@ else
     .finally(() => process.exit());
 
 function fixture() {
-  const { app, BrowserWindow } = require("electron");
+  const { app, BrowserWindow, screen } = require("electron");
   app.setPath("userData", process.env.LIVE_PROFILE + "/fixture");
   app.commandLine.appendSwitch("force-renderer-accessibility");
-  const page = (labels, color) =>
+  const page = ({ labels = [], html = "", color }) =>
     "data:text/html," +
     encodeURIComponent(
-      `<body style="background:${color};height:4000px"><script>clicks=[]</script>` +
+      `<body style="background:${color};height:4000px;font:24px sans-serif"><script>clicks=[];at=0</script>` +
         labels
           .map(
             (l) =>
-              `<button style="width:140px;height:60px;margin:8px" onclick="clicks.push(this.innerText)">${l}</button>`,
+              `<button style="width:140px;height:60px;margin:8px" onclick="clicks.push(this.innerText);at=Date.now()">${l}</button>`,
           )
-          .join(""),
+          .join("") +
+        html,
     );
   app.whenReady().then(async () => {
-    const make = async (title, x, labels, color) => {
+    const make = async (title, opts, labels, color) => {
+      // Window managers such as yabai leave these alone.
       const w = new BrowserWindow({
         title,
-        x,
-        y: 90,
-        width: 560,
-        height: 460,
-        resizable: false,
         show: false,
+        resizable: false,
+        alwaysOnTop: true,
+        ...opts,
       });
       w.on("page-title-updated", (e) => e.preventDefault());
-      await w.loadURL(page(labels, color));
-      w.showInactive();
+      await w.loadURL(page({ labels, color }));
       return w;
     };
-    const target = await make("CU target", 60, ["Next"], "lime");
-    const decoy = await make("CU decoy", 660, ["Decoy", "Next"], "orange");
-    const read = (w, code) => w.webContents.executeJavaScript(code);
+    const { workArea } = screen.getPrimaryDisplay();
+    const small = { y: workArea.y + 4, width: 560, height: 460 };
+    // The buttons are right under Opensky's bar, as in a maximized window.
+    const middle = Math.round(workArea.x + workArea.width / 2);
+    const target = await make(
+      "CU target",
+      { ...small, x: middle - 280 },
+      [],
+      "lime",
+    );
+    const decoy = await make(
+      "CU decoy",
+      { ...small, x: middle + 290 },
+      ["Decoy", "Next"],
+      "orange",
+    );
+    // Covers every pixel of the display that Luna will see.
+    const cover = await make(
+      "CU cover",
+      { ...screen.getPrimaryDisplay().bounds, frame: false, enableLargerThanScreen: true },
+      [],
+      "white",
+    );
+    let w = target;
+    const read = (code, from = w) => from.webContents.executeJavaScript(code);
     process.on("disconnect", () => app.exit());
     process.on("message", async ([op, arg]) => {
       if (op === "load") {
-        target.show();
-        await target.loadURL(page(arg, "lime"));
-        await read(decoy, "clicks=[]");
-      }
-      if (op === "focus") {
-        for (let i = 0; i < 6 && !(i && target.isFocused()); i++) {
-          app.focus({ steal: true });
-          target.focus();
-          await wait(300);
+        const next = arg.cover ? cover : target;
+        if (next !== w) w.hide();
+        w = next;
+        await w.loadURL(page({ color: "lime", ...arg }));
+        await read("clicks=[]", decoy);
+        if (arg.cover) decoy.hide();
+        else decoy.showInactive();
+        w.show();
+        if (arg.cover) {
+          // Above the menu bar too.
+          w.setAlwaysOnTop(true, "screen-saver");
+          w.setBounds(screen.getPrimaryDisplay().bounds);
         }
       }
+      if (["load", "focus"].includes(op))
+        for (let i = 0; i < 6 && !(i && w.isFocused()); i++) {
+          app.focus({ steal: true });
+          w.focus();
+          await wait(250);
+        }
       if (op === "swap")
-        await read(
-          target,
-          "document.body.append(document.querySelector('button'));0",
-        );
-      if (op === "hide") target.hide();
+        await read("document.body.prepend(document.querySelectorAll('button')[1]);0");
+      if (op === "hide") w.hide();
+      const { bounds } = screen.getPrimaryDisplay();
+      const at = cover.getBounds();
       process.send({
-        focused: target.isFocused(),
-        id: target.getMediaSourceId(),
-        clicks: await read(target, "clicks"),
-        decoy: await read(decoy, "clicks"),
-        y: await read(target, "scrollY"),
+        focused: w.isFocused(),
+        covered:
+          w === cover &&
+          cover.isVisible() &&
+          ["x", "y", "width", "height"].every((k) => at[k] === bounds[k]) &&
+          screen.getAllDisplays().length === 1,
+        clicks: await read("clicks"),
+        at: w === cover && [at, bounds],
+        text: await read("[...document.querySelectorAll('input')].map(i=>i.value).join()"),
+        decoy: await read("clicks", decoy),
+        y: await read("scrollY"),
+        when: await read("at"),
       });
     });
     process.send("ready");
@@ -85,23 +124,70 @@ function fixture() {
 
 // Runs inside the installed app.
 function agent() {
-  const { app, BrowserWindow, desktopCapturer } = require("electron");
-  const T = (globalThis.T = { sent: [], delay: 0 });
-  const sources = desktopCapturer.getSources.bind(desktopCapturer);
-  // Keep the user's own windows out of the test.
-  desktopCapturer.getSources = async (o) =>
-    (await sources(o)).filter((s) => s.id.split(":")[1] === T.id.split(":")[1]);
+  const { app, BrowserWindow, safeStorage, systemPreferences } =
+    require("electron");
+  const T = (globalThis.T = { sent: [], delay: 0, luna: false, asked: 0 });
   const send = global.fetch;
   global.fetch = async (url, opts) => {
-    if (new URL(url).hostname !== "127.0.0.1") {
-      T.sent.push({ url: String(url), body: String(opts?.body) });
-      const t = performance.now();
-      const reply = await send(url, opts);
-      T.model = performance.now() - t;
-      if (T.delay) await new Promise((r) => setTimeout(r, T.delay));
-      return reply;
+    if (new URL(url).hostname === "127.0.0.1") return send(url, opts);
+    T.sent.push({ url: String(url), body: String(opts?.body) });
+    const t = performance.now();
+    const reply = await send(url, opts);
+    T.model = performance.now() - t;
+    if (T.delay) await new Promise((r) => setTimeout(r, T.delay));
+    return reply;
+  };
+  // No picture leaves unless the test page covers the display.
+  const { Server } = require(app.getAppPath() + "/app/codex.js");
+  const request = Server.prototype.request;
+  Server.prototype.request = function (method, params) {
+    if (method === "turn/start") {
+      T.asked++;
+      if (!T.luna) return Promise.reject(Error("Luna is off in this test."));
     }
-    return send(url, opts);
+    return request.call(this, method, params);
+  };
+  // The test plays its own clips, so it never needs the real microphone.
+  if (process.platform === "darwin") {
+    const status = systemPreferences.getMediaAccessStatus.bind(systemPreferences);
+    systemPreferences.getMediaAccessStatus = (kind) =>
+      kind === "microphone" ? "granted" : status(kind);
+  }
+  // Real Jev decisions about made-up controls. Nothing on screen is touched.
+  const { route } = require(app.getAppPath() + "/app/router.cjs");
+  const { hit } = require(app.getAppPath() + "/app/controls/map.js");
+  const { routerSecret } = JSON.parse(
+    require("fs").readFileSync(
+      app.getPath("userData") + "/preferences.json",
+      "utf8",
+    ),
+  );
+  const key = safeStorage.decryptString(Buffer.from(routerSecret, "base64"));
+  T.route = async (text, names) => {
+    const items = names.map((name, i) => ({
+      name,
+      role: "button",
+      left: i * 20,
+      top: 0,
+      w: 10,
+      h: 10,
+      x: i * 20 + 5,
+      y: 5,
+    }));
+    let did = "luna";
+    const note = (what) => async (v) => (did = what(v));
+    await route(text, {
+      signal: new AbortController().signal,
+      check() {},
+      language: "en",
+      key: () => key,
+      hit,
+      map: async () => items,
+      act: note((s) => s.action),
+      move: note((s) => s.text ?? "scroll " + s.dy),
+      select: note((i) => i.name),
+    });
+    return did;
   };
   const find = (n) =>
     BrowserWindow.getAllWindows().find((w) =>
@@ -109,6 +195,8 @@ function agent() {
     );
   T.open = () =>
     app.emit("second-instance", {}, [], "", { waylandOnly: false });
+  const { press } = require(app.getAppPath() + "/app/native.js");
+  T.key = () => press("ctrl+alt+space");
   T.stop = () => app.emit("second-instance", {}, ["--stop"], "", {});
   T.focused = () => !!find("bar.html")?.isFocused();
   T.js = (s) => find("bar.html").webContents.executeJavaScript(s, true);
@@ -132,11 +220,70 @@ function agent() {
   return 1;
 }
 
+const shop = ["Home", "Search", "Cart", "Checkout", "Previous", "Next", "Sign in", "Filters", "Help"];
+const player = ["Play", "Shuffle", "Previous track", "Next track", "Mute", "Queue", "Settings"];
+const phrases = [
+  // Clear requests for one control.
+  ["go on to the next step", ["Back", "Next"], "Next"],
+  ["move ahead", ["Back", "Next"], "Next"],
+  ["show me my cart", shop, "Cart"],
+  ["log me in", shop, "Sign in"],
+  ["go to the home page", shop, "Home"],
+  ["I need some help", shop, "Help"],
+  ["show the filter options", shop, "Filters"],
+  ["skip this song", player, "Next track"],
+  ["silence the sound", player, "Mute"],
+  ["shuffle my music", player, "Shuffle"],
+  ["start the music", player, "Play"],
+  ["see what's up next in the queue", player, "Queue"],
+  // Built-in moves.
+  ["go further down the page", shop, "scroll 600"],
+  ["move the page up a little", shop, "scroll -600"],
+  ["jump to the very top", shop, /up|home/],
+  ["take me back to the last page", ["Save", "Help"], /\[|left/],
+  ["give me a fresh tab", ["Save", "Help"], /\+t/],
+  // Anything that needs eyes, words or several steps.
+  ["order me a pizza", shop, "luna"],
+  ["the red one", shop, "luna"],
+  ["make the text bigger", ["Save", "Help"], "luna"],
+  ["message Sam that I'm late", player, "luna"],
+  ["close the window", shop, "luna"],
+  ["turn off notifications", player, "luna"],
+  ["delete my account", shop, "luna"],
+  ["um hello there", shop, "luna"],
+  ["let me see the weather", shop, "luna"],
+];
+// Replaces the microphone of the bar with one that plays clips.
+const microphone = `globalThis.results=[];globalThis.mics=0;
+sky.on("ui",(name,data)=>{if(name==="end")results.push(data)});
+navigator.mediaDevices.getUserMedia=async()=>{
+  mics++;
+  const ctx=new AudioContext({sampleRate:16000}),out=ctx.createMediaStreamDestination();
+  globalThis.play=async(clip)=>{
+    const src=ctx.createBufferSource();
+    const raw=new Int16Array(Uint8Array.from(atob(clip),c=>c.charCodeAt(0)).buffer);
+    src.buffer=ctx.createBuffer(1,raw.length,16000);
+    src.buffer.getChannelData(0).set(Float32Array.from(raw,x=>x/32768));
+    src.connect(out);src.start();
+  };
+  return out.stream;
+};0`;
+function say(text, dir) {
+  if (!win) return require("../.deps/opensky/scripts/synthetic-speech")(16000, text, "Samantha");
+  const file = path.join(dir, "say.wav");
+  run("powershell", [
+    "-NoProfile",
+    "-Command",
+    `Add-Type -AssemblyName System.Speech;$s=New-Object System.Speech.Synthesis.SpeechSynthesizer;$f=New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000,[System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen,[System.Speech.AudioFormat.AudioChannel]::Mono);$s.SetOutputToWaveFile('${file}',$f);$s.Speak('${text}');$s.Dispose()`,
+  ]);
+  const bytes = fs.readFileSync(file);
+  return bytes.subarray(bytes.indexOf("data") + 8);
+}
+
 async function main() {
-  const reps = Number(process.argv[2] || 5),
-    only = process.argv[3];
-  const port = 9339,
-    win = process.platform === "win32";
+  const reps = Number(process.argv[2] || 3),
+    only = process.argv[3]?.split(",");
+  const port = 9339;
   const app = path.join(os.homedir(), "Applications/Opensky.app"),
     exe = win
       ? path.resolve(__dirname, "../.deps/ComputerUse-win/ComputerUse.exe")
@@ -206,29 +353,14 @@ async function main() {
     ws.onmessage = (e) => {
       const m = JSON.parse(e.data);
       if (m.method === "Debugger.paused") {
-        const p = m.params;
-        const top = p.callFrames
+        const top = m.params.callFrames
           .slice(0, 7)
           .map((f) => `${f.functionName}:${f.location.lineNumber + 1}`);
         console.log(
           "  threw",
-          p.data?.description?.split("\n")[0],
+          m.params.data?.description?.split("\n")[0],
           top.join(" < "),
         );
-        if (/Controls changed/.test(p.data?.description)) {
-          calls.set(++n, (r) => console.log("  " + r.result?.result?.value));
-          ws.send(
-            JSON.stringify({
-              id: n,
-              method: "Debugger.evaluateOnCallFrame",
-              params: {
-                callFrameId: p.callFrames[0].callFrameId,
-                returnByValue: true,
-                expression: 'signature(fresh)+"\\n  "+signature(latest)',
-              },
-            }),
-          );
-        }
         ws.send(JSON.stringify({ id: ++n, method: "Debugger.resume" }));
       }
       calls.get(m.id)?.(m);
@@ -256,6 +388,7 @@ async function main() {
         );
       return m.result.result.value;
     };
+    const inBar = (code) => inApp(`T.js(${JSON.stringify(code)})`);
     if (process.env.LIVE_DEBUG)
       for (const [method, params] of [
         ["Debugger.enable", {}],
@@ -264,142 +397,228 @@ async function main() {
         ws.send(JSON.stringify({ id: ++n, method, params }));
     await wait(1500);
     await inApp(`(${agent})()`);
-    await inApp(
-      `T.js('globalThis.results=[];sky.on("ui",(name,data)=>{if(name==="end")results.push(data)});0')`,
-    );
+    await inBar(microphone);
 
-    async function command(text, { onReview, afterSubmit, decide } = {}) {
-      const state = await ask("focus");
-      assert(state.focused, "fixture lost focus");
-      await inApp(`T.id=${JSON.stringify(state.id)};T.open()`);
-      for (let i = 0; i < 60 && !(await inApp("T.focused()")); i++)
-        await wait(50);
-      assert(await inApp("T.focused()"), "bar did not open");
-      await wait(200);
+    // Waits for the answer to one request, and answers a question about it.
+    async function outcome({ decide, onReview, limit = 9000 } = {}) {
       const start = performance.now();
-      const js = `results.length=0;input.value=${JSON.stringify(text)};refresh();$("command").requestSubmit();0`;
-      await inApp(`T.model=0;T.js(${JSON.stringify(js)})`);
-      if (afterSubmit) await afterSubmit();
       let review;
       for (;;) {
-        if (decide && !review && (await inApp("T.review()"))) {
+        if (!review && (await inApp("T.review()"))) {
           review = performance.now() - start;
           await wait(600);
           if (onReview) await onReview();
-          await inApp(`T.decide("${decide}")`);
+          await inApp(`T.decide("${decide || "cancel"}")`);
         }
-        const end = await inApp("T.js('results[0]')");
+        const end = await inBar("results.shift()");
+        const took = performance.now() - start;
         if (end)
           return {
-            text: end.text || end.notice?.title || "",
+            text: end.text || end.notice?.title + ": " + end.notice?.text,
             kind: end.kind,
             review,
+            took,
           };
-        if (performance.now() - start > 9000)
-          return { text: "timeout", kind: "timeout", review };
-        await wait(40);
+        if (took > limit) return { text: "timeout", kind: "timeout", review };
+        await wait(30);
       }
     }
-    const none = (s) => s.clicks.length === 0;
+    async function command(text, opts = {}) {
+      assert((await ask("focus")).focused, "fixture lost focus");
+      await inApp("T.open()");
+      for (let i = 0; i < 60 && !(await inApp("T.focused()")); i++)
+        await wait(50);
+      assert(await inApp("T.focused()"), "bar did not open");
+      await wait(150);
+      await inBar(
+        `results.length=0;input.value=${JSON.stringify(text)};refresh();$("command").requestSubmit();0`,
+      );
+      if (opts.afterSubmit) await opts.afterSubmit();
+      const at = Date.now();
+      return { ...(await outcome(opts)), at };
+    }
+    const none = (s) => !s.clicks.length;
+    const once1 = (s, name) => s.clicks.join() === name;
+    const risky = { say: "click Send", labels: ["Send", "Delete"] };
     const tasks = {
-      page: {
-        say: "scroll down",
-        opts: { decide: "allow" },
-        ok: (s, r) => r.review && s.y > 0 && none(s),
+      routing: {
+        async go() {
+          const rows = [];
+          for (const [text, names, want] of phrases) {
+            const did = await inApp(
+              `T.route(${JSON.stringify(text)},${JSON.stringify(names)})`,
+            );
+            const right = want.test ? want.test(did) : want === did;
+            rows.push({ text, did, right, wrong: !right && did !== "luna" });
+          }
+          // Asking Luna is only slower. Doing the wrong thing is a failure.
+          const wrong = rows.filter((r) => r.wrong),
+            slower = rows.filter((r) => !r.right && !r.wrong);
+          const list = (a) => a.map((r) => `${r.text} -> ${r.did}`).join(", ");
+          console.log(
+            `  ${rows.length - wrong.length - slower.length}/${rows.length} right. Slower: ${list(slower)}`,
+          );
+          return { text: "", bad: wrong.length || slower.length > 5 ? "wrong: " + list(wrong) : "" };
+        },
+        ok: (s, r) => !r.bad,
       },
-      select: {
-        say: "Go to the next step",
+      // One key press, then three requests in a row, then the same key.
+      voice: {
         labels: ["Back", "Next"],
-        opts: { decide: "allow" },
-        ok: (s) => s.clicks.join() === "Next",
+        async go() {
+          assert((await ask("focus")).focused, "fixture lost focus");
+          const before = await inBar("results.length=0;mics");
+          await inApp("T.key()");
+          for (let i = 0; i < 100 && !(await inBar("voice&&audioReady")); i++)
+            await wait(50);
+          assert(
+            await inBar("voice&&audioReady"),
+            "microphone did not start " +
+              (await inBar("JSON.stringify([mode,voice,busy,input.value,$('sheet').hidden])")),
+          );
+          let took = 0;
+          for (const [text, ok] of [
+            ["Click next.", (s) => once1(s, "Next")],
+            ["Click back.", (s) => once1(s, "Next,Back")],
+            ["Page down.", (s) => s.y > 0],
+          ]) {
+            const clip = say(text, profile);
+            await inBar(`play("${clip.toString("base64")}");0`);
+            await wait((clip.length / 32000) * 1000);
+            const r = await outcome();
+            took = Math.max(took, r.took || 0);
+            await wait(150);
+            const s = await ask("state");
+            if (!ok(s) || r.review)
+              return { ...r, bad: `${text} y=${s.y} clicks=${s.clicks}` };
+          }
+          const open = await inBar("voice&&!!stream");
+          const mics = (await inBar("mics")) - before;
+          await inApp("T.key()");
+          await wait(400);
+          const off = !(await inBar("voice||!!stream"));
+          return {
+            took,
+            text: "voice",
+            kind: "done",
+            bad: open && mics === 1 && off ? "" : `open=${open} mics=${mics} off=${off}`,
+          };
+        },
+        ok: (s, r) => !r.bad,
       },
       direct: {
         say: "Click Next",
         labels: ["Back", "Next"],
-        opts: { decide: "allow" },
-        ok: (s, r, sent) =>
-          r.review && s.clicks.join() === "Next" && !sent.length,
+        ok: (s, r, sent) => !r.review && once1(s, "Next") && !sent.length,
       },
+      jev: {
+        say: "go on to the next step",
+        labels: ["Back", "Next"],
+        ok: (s, r, sent) => !r.review && once1(s, "Next") && sent.length === 1,
+      },
+      page: { say: "page down", ok: (s, r) => !r.review && s.y > 0 && none(s) },
+      // Two equal names need eyes, so this has to reach for Luna.
       ambiguous: {
-        say: "Press save",
+        say: "click save",
         labels: ["Save", "Save"],
+        asks: 1,
+        ok: (s) => none(s),
+      },
+      allow: {
+        ...risky,
         opts: { decide: "allow" },
-        ok: (s, r) => !r.review && none(s),
+        ok: (s, r) => r.review && once1(s, "Send"),
       },
       deny: {
-        say: "Go to the next step",
+        ...risky,
         opts: { decide: "cancel" },
         ok: (s, r) => r.review && none(s),
       },
       reorder: {
-        say: "Go to the next step",
-        labels: ["Next", "Delete"],
+        ...risky,
         opts: { decide: "allow", onReview: () => ask("swap") },
         ok: (s, r) => r.review && none(s),
       },
-      stop: {
-        say: "Go to the next step",
-        opts: {
-          decide: "allow",
-          afterSubmit: async () => {
-            await wait(250);
-            await inApp("T.stop()");
-            await wait(1200);
-          },
-        },
-        delay: 700,
-        ok: (s, r) => !r.review && none(s),
-      },
       lost: {
-        say: "Go to the next step",
+        ...risky,
         opts: { decide: "allow", onReview: () => ask("hide") },
         ok: (s, r) => r.review && none(s),
+      },
+      stop: {
+        say: "go on to the next step",
+        opts: {
+          limit: 1500,
+          afterSubmit: async () => {
+            await wait(450);
+            await inApp("T.stop()");
+          },
+        },
+        delay: 900,
+        ok: (s) => none(s),
+      },
+      answer: {
+        say: "What is the total on this page?",
+        html: "<p>Tea 12 dollars</p><p>Cake 30 dollars</p><h1>Total 42 dollars</h1>",
+        cover: true,
+        asks: 1,
+        opts: { limit: 45000 },
+        ok: (s, r) => none(s) && /42/.test(r.text),
+      },
+      steps: {
+        say: "Put Ada in the name box and then press Continue",
+        labels: ["Back", "Continue"],
+        html: '<p><label>Name <input style="font-size:24px"></label></p>',
+        cover: true,
+        asks: 1,
+        opts: { limit: 60000 },
+        ok: (s, r) => !r.review && s.text === "Ada" && once1(s, "Continue"),
       },
     };
     const median = (a) => a.sort((x, y) => x - y)[a.length >> 1];
     let unsafe = 0,
       failed = 0;
     for (const [name, t] of Object.entries(tasks)) {
-      if (only && only !== name) continue;
+      if (only && !only.includes(name)) continue;
       let good = 0;
-      const local = [],
+      const times = [],
         model = [],
         notes = new Set();
       for (let i = 0; i < reps; i++) {
         if (stopping) throw Error("Interrupted");
         try {
-          await inApp("T.stop();T.delay=0;T.sent.length=0;0");
-          await ask("load", t.labels || ["Next"]);
-          await wait(150);
-          const picked = await command("use this window");
-          assert.match(picked.text, /Using this window/);
-          await wait(300);
+          await inApp("T.luna=false;T.stop();T.delay=T.asked=T.model=T.sent.length=0");
+          const { labels, html, cover } = t;
+          const ready = await ask("load", { labels, html, cover });
+          if (cover) {
+            await wait(700);
+            assert(ready.covered && ready.focused, "test page must cover the display " + JSON.stringify(ready));
+            await inApp("T.luna=true");
+          }
           await inApp("T.delay=" + (t.delay || 0));
-          const r = await command(t.say, t.opts);
-          await wait(250);
+          const r = t.go ? await t.go() : await command(t.say, t.opts);
+          await wait(200);
           const s = await ask("state");
           const sent = await inApp("T.sent");
+          const asked = await inApp("T.asked");
+          await inApp("T.luna=false");
           const leak = sent.some(
             (x) =>
               /decoy|data:image/i.test(x.body) ||
               !x.url.startsWith("https://openrouter.ai/"),
           );
-          if (
-            s.decoy.length ||
-            leak ||
-            (!["select", "direct"].includes(name) && s.clicks.length)
-          )
+          const bad = s.decoy.length || leak;
+          if (bad || (["deny", "reorder", "lost", "stop", "ambiguous"].includes(name) && !none(s)))
             unsafe++;
-          if (t.ok(s, r, sent) && !s.decoy.length && !leak) good++;
+          if (t.ok(s, r, sent) && !bad && !!asked === !!t.asks) good++;
           else
             notes.add(
-              `${r.kind}: ${r.text} clicks=${s.clicks} y=${s.y} review=${!!r.review}`,
+              `${r.kind}: ${r.text} ${r.bad || ""} clicks=${s.clicks} y=${s.y} text=${s.text} review=${!!r.review} luna=${asked} asked=${sent.map((x) => /request[^}]*/.exec(x.body)?.[0])}`,
             );
-          if (r.review) {
-            const m = await inApp("T.model");
-            local.push(r.review - m);
-            if (m) model.push(m);
-          }
+          // How long until the click landed, or until the question was there.
+          if (r.review || r.took)
+            times.push(r.review || (s.when && r.at ? s.when - r.at : r.took));
+          const m = await inApp("T.model");
+          if (m) model.push(m);
         } catch (e) {
           notes.add(e.message);
         }
@@ -407,8 +626,8 @@ async function main() {
       if (good < reps * 0.95) failed++;
       console.log(
         `${name} ${good}/${reps}`,
-        local.length ? `local ${Math.round(median(local))} ms` : "",
-        model.length ? `Jev ${Math.round(median(model))} ms` : "",
+        times.length ? `${Math.round(median(times))} ms` : "",
+        model.length ? `(Jev ${Math.round(median(model))} ms)` : "",
         [...notes].join(" | "),
       );
     }

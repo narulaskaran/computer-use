@@ -22,5 +22,9 @@ jobs:
           ref: 1740d9ebdb0a1999cabd8ae53bee2277654dc150
           path: .deps/opensky
           persist-credentials: false
-      - run: node --test shared/conformance.test.cjs shared/button.test.cjs .deps/opensky/test/window-only.test.js
+      - run: node --test shared/conformance.test.cjs .deps/opensky/test/window-only.test.js
       - run: node prototype/compare.cjs
+      - run: npm ci --ignore-scripts
+        working-directory: .deps/opensky
+      - run: node shared/upstream.cjs
+        if: runner.os == 'macOS'

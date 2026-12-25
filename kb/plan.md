@@ -1,4 +1,9 @@
-# Windows first, macOS second
+# Plan
+
+**Status, 2026-12-25.** The Mac app is installed and in use. See [its notes](mac-preview.md) for results and
+decisions. The user replaced the one-window, approve-everything scope below with whole-computer control and
+approval only for steps that matter. Next is the same build on Windows, which is untested there.
+The rest of this page is the original plan. Its safety checks still apply.
 
 2026-12-24 ? **Our estimate** based on [offline results](architecture.md) and [capture review](capture.md).
 Scope is general voice and screen control. List review is one test among several.
@@ -17,8 +22,8 @@ Scope is general voice and screen control. List review is one test among several
 
 ## 2. First working interaction
 
-**Tested here, 2026-12-24.** [Local dictation and Codex image checks](windows.md#local-speech-and-codex)
-passed. The [combined test](windows.md#command-bar-regression-check) passed with synthetic speech and a real Codex response. Physical microphone testing remains open.
+**Tested here, 2026-12-24.** [Local dictation and Codex image checks](windows.md#local-speech)
+passed. The combined test passed with synthetic speech and a real Codex response. Physical microphone testing remains open.
 
 - Pin one window, navigate a page, select a uniquely named control, verify the result, then stop.
   Use Page Down only for page navigation. Defer wheel gestures until they can be scoped.

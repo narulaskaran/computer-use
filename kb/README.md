@@ -1,11 +1,11 @@
 # Computer Use research
 
-2026-12-24 ? **Our estimate** based on [the offline comparison](architecture.md).
-Start with a small set of changes to Opensky desktop on Windows. Keep the planner portable.
-The Mac preview is now available for isolated testing. Windows Jev deployment waits for the Mac acceptance gate.
+2026-12-25. Current decision: patch a pinned Opensky rather than build our own app. Named controls are clicked
+locally, Jev handles short unclear commands, and GPT-6 Luna looks at the screen for the rest.
+The Mac app is installed and tested. The same build for Windows is untested there.
 
-- [Mac preview and build](mac-preview.md) and [Mac test results](macos.md)
-- [Windows preview and live checks](windows.md)
+- [Mac app, privacy and results](mac-preview.md) and [Mac test results](macos.md)
+- [Windows app and earlier checks](windows.md)
 - [Development plan](plan.md)
 - [Stock desktop tests](desktop.md)
 - [Capture and provider boundaries](capture.md)

@@ -51,10 +51,11 @@ require("../windows/configure.cjs");
 for (const name of [
   "main.js",
   "bar.js",
-  "preload.js",
-  "preview.cjs",
+  "codex.js",
+  "commands.js",
   "router.cjs",
-  "button.cjs",
+  "apps.cjs",
+  "aim.cjs",
 ])
   exec(process.execPath, "--check", "app/" + name);
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
