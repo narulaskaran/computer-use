@@ -36,7 +36,8 @@ patch(
   "app/main.js",
   "    packagedWhisper();",
   `
-    config = { onboarded:true, shortcut:"Control+Alt+Space", ...config,
+    config = { onboarded:true, shortcut:"Control+Alt+Space", provider:"chatgpt", language:"en", ...config,
+      models:{chatgpt:"gpt-6.1-terra", ...config.models},
       oneWindow:true, automaticUpdates:false, reviewMode:"all", asksLess:true,
       autoListen:false, localVoice:true };
     packagedWhisper();`,
@@ -50,4 +51,64 @@ patch(
   "app/updates.js",
   "async check(manual = true) {",
   "async check(manual = true) { return;",
+);
+patch(
+  "app/main.js",
+  'setupHandler("set",',
+  `
+setupHandler("dictate", async (event, data) => {
+  if(!fromBar(event) || !windowOnly.active || !whisper || !config.localVoice ||
+     !(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength>640000 || data.byteLength%640)
+     throw Error("Local dictation unavailable");
+  const wav = require("./speech").wave(Buffer.from(data),16000);
+  return transcribe(wav,fetch,AbortSignal.timeout(60000),languageCode(config.language),tr);
+});
+setupHandler("set",`,
+);
+patch("app/preload.js", '"voice",', '"dictate", "voice",');
+patch(
+  "app/bar.js",
+  "!!lesson || prefs?.oneWindow || prefs?.wayland",
+  "!!lesson || (prefs?.oneWindow && !prefs?.packagedVoice) || prefs?.wayland",
+);
+patch(
+  "app/bar.js",
+  "function reset() {",
+  fs.readFileSync(path.join(__dirname, "dictation.js"), "utf8") +
+    "\nfunction reset() {\n  dictation=null;",
+);
+patch(
+  "app/bar.js",
+  'const session = await sky.invoke("voice", automatic, trialId);',
+  `
+  const local = prefs?.oneWindow && !automatic && !trialId;
+  if(local) dictation={blocks:[],spoken:0,quiet:0};
+  const session = local ? {rate:16000} : await sky.invoke("voice", automatic, trialId);`,
+);
+patch(
+  "app/bar.js",
+  'sky.send("audio", data);',
+  'if(local) collectLocal(data); else sky.send("audio", data);',
+);
+patch(
+  "app/bar.js",
+  '$("stop").onclick = () => sky.send("stop");',
+  '$("stop").onclick = () => dictation ? (dictation.pending ? reset() : finishLocal()) : sky.send("stop");',
+);
+patch(
+  "app/bar.js",
+  "if (e.isComposing) return;",
+  `if (e.isComposing) return;
+  if(dictation && ["Escape","Enter"].includes(e.key)){
+    e.preventDefault();
+    if(!e.repeat) e.key==="Escape"?reset():finishLocal();
+    return;
+  }`,
+);
+patch(
+  "app/bar.js",
+  '$("stop").hidden =',
+  `$("stop").title = dictation && !dictation.pending ? "Finish dictation" : "Stop";
+  $("stop").setAttribute("aria-label",$("stop").title);
+  $("stop").hidden =`,
 );

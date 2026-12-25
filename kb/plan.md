@@ -17,13 +17,16 @@ Scope is general voice and screen control. List review is one test among several
 
 ## 2. First working interaction
 
+**Tested here, 2026-12-24.** [Local dictation and Codex image checks](windows.md#local-speech-and-codex)
+passed separately. Try the combined flow with the practice window before testing real content.
+
 - Pin one window, navigate a page, select a uniquely named control, verify the result, then stop.
   Use Page Down only for page navigation. Defer wheel gestures until they can be scoped.
 - Put command routing ahead of the desktop Guard. Keep model output out of the trusted shortcut path.
   Approve changes, recheck target identity and state immediately before execution and never retry a
   click without fresh evidence. Give each request an ID. Stop invalidates pending approvals, queued
   steps and late callbacks. Test correction while an old provider reply is still pending.
-- Add push-to-talk via local transcription after typed commands pass. Keep a dedicated Stop hotkey.
+- Evaluate click-to-dictate and draft review before adding continuous voice. Keep a dedicated Stop hotkey.
   Use existing Codex sign-in for hosted planning only after verifying scope. Start with dummy content.
   Defer extra providers, a second decision model and streaming until timings justify them.
 

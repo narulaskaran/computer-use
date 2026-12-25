@@ -61,5 +61,6 @@ for (const name of [
   copy(name, bundle + "/" + name);
 process.chdir(bundle);
 install("--omit=dev");
+require("./speech.cjs")(out);
 require("./configure.cjs");
 console.log(out + "/ComputerUse.exe");
