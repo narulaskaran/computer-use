@@ -8,6 +8,11 @@ app.setPath(
   "userData",
   fs.mkdtempSync(path.join(app.getPath("temp"), "cu-flow-")),
 );
+if (process.argv.includes("--luna"))
+  fs.writeFileSync(
+    path.join(app.getPath("userData"), "preferences.json"),
+    JSON.stringify({ models: { chatgpt: "gpt-6-luna" } }),
+  );
 let child, fixture;
 const sources = desktopCapturer.getSources.bind(desktopCapturer);
 desktopCapturer.getSources = async (opts) =>
@@ -43,6 +48,8 @@ async function check() {
   await run(
     'globalThis.results=[];sky.on("ui",(name,data)=>{if(name==="end")results.push(data)});0',
   );
+  if (process.argv.includes("--luna"))
+    assert.equal(await run("prefs.model"), "gpt-6-luna");
   child = require("node:child_process").spawn(
     process.execPath,
     [path.join(__dirname, "sample.cjs")],
@@ -55,35 +62,52 @@ async function check() {
     await wait(100);
   async function command(text) {
     assert.equal(driver.active()?.toString(), id, "Fixture lost focus");
-    child.send("handoff");
-    await require("node:events").once(child, "message");
-    app.emit("second-instance", {}, [], process.cwd(), { waylandOnly: false });
-    for (let i = 0; i < 50 && !bar.isFocused(); i++) await wait(50);
-    assert(bar.isFocused(), "Bar did not take focus");
-    await wait(200);
-    if (process.argv.includes("--speech") && text !== "use this window") {
-      const name = text === "show numbers" ? "numbers" : "question";
-      const data = fs
-        .readFileSync(path.resolve(__dirname, "../.deps/" + name + ".wav"))
-        .toString("base64");
-      await run(`navigator.mediaDevices.getUserMedia=async()=>{
-      const ctx=new AudioContext({sampleRate:16000});
-      const target=ctx.createMediaStreamDestination();
-      const src=ctx.createBufferSource();
-      src.buffer=await ctx.decodeAudioData(Uint8Array.from(atob("${data}"),c=>c.charCodeAt(0)).buffer);
-      src.connect(target);src.start(ctx.currentTime+0.3);return target.stream;
-    };$("go").click();0`);
-      for (let i = 0; i < 90 && !(await run("input.value")); i++)
+    const speech =
+      process.argv.includes("--speech") && text !== "use this window";
+    const first = text === "show numbers";
+    if (!speech || first) {
+      child.send("handoff");
+      await require("node:events").once(child, "message");
+      app.emit("second-instance", {}, [], process.cwd(), {
+        waylandOnly: false,
+      });
+      for (let i = 0; i < 50 && !bar.isFocused(); i++) await wait(50);
+      assert(bar.isFocused(), "Bar did not take focus");
+      await wait(200);
+    }
+    await run("results.length=0;0");
+    if (speech) {
+      if (first)
+        await run(`globalThis.micCount=0;
+        navigator.mediaDevices.getUserMedia=async()=>{
+          micCount++;
+          const ctx=new AudioContext({sampleRate:16000});
+          const target=ctx.createMediaStreamDestination();
+          globalThis.playClip=async(data)=>{
+            const src=ctx.createBufferSource();
+            src.buffer=await ctx.decodeAudioData(Uint8Array.from(atob(data),c=>c.charCodeAt(0)).buffer);
+            src.connect(target);src.start(ctx.currentTime+0.3);
+          };
+          return target.stream;
+        };$("go").click();0`);
+      for (let i = 0; i < 50 && !(await run("audioReady")); i++)
         await wait(100);
-      const draft = await run("input.value");
-      console.log("Draft", draft);
-      assert.equal(
-        draft.toLowerCase().replace(/[.?!]$/, ""),
-        text.toLowerCase().replace(/[.?!]$/, ""),
+      assert(await run("audioReady && micCount===1 && mode==='listening'"));
+      const data = fs
+        .readFileSync(
+          path.resolve(
+            __dirname,
+            "../.deps/" + (first ? "numbers" : "question") + ".wav",
+          ),
+        )
+        .toString("base64");
+      await run("playClip(" + JSON.stringify(data) + ")");
+    } else
+      await run(
+        "input.value=" +
+          JSON.stringify(text) +
+          ';refresh();$("command").requestSubmit();0',
       );
-      assert(await run('$("sheet").innerText.includes("Enter")'));
-    } else await run("input.value=" + JSON.stringify(text) + ";refresh();0");
-    await run('results.length=0;$("command").requestSubmit();0');
     for (let i = 0; i < 160; i++) {
       await wait(100);
       const result = await run("results[0]");
@@ -93,6 +117,12 @@ async function check() {
           bar.isVisible() &&
             (await run('!$("sheet").hidden && $("sheet").innerText.length>0')),
         );
+        if (speech)
+          assert(
+            await run(
+              "dictation && !dictation.pending && mode==='listening' && micCount===1 && results.length===1",
+            ),
+          );
         console.log(text, JSON.stringify(result));
         return result.text || "";
       }
@@ -113,6 +143,12 @@ async function check() {
   );
   if (process.argv.includes("--live"))
     assert.match(await command("What does the button say?"), /Next/i);
+  if (process.argv.includes("--speech")) {
+    await run('$("stop").click();0');
+    await wait(400);
+    assert(await run("!stream && !dictation && !voice"));
+    console.log("One microphone session, auto-submit and Stop passed");
+  }
 }
 function done(code) {
   if (child?.connected) child.send("exit");

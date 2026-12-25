@@ -33,21 +33,28 @@ These are startup defaults. Built-in local shortcuts can bypass review.
 The build extracts Whisper binaries and the quantized base model from the
 [pinned release](https://github.com/saadkamal/opensky/releases/tag/v0.9.14). The
 [build helper](../windows/speech.cjs) checks the archive SHA-256 and model digest. No global install.
-Codex CLI 0.180.0 was already signed in via ChatGPT. The default for this profile is GPT-6.1 Terra.
+Codex CLI 0.180.0 was already signed in via ChatGPT. New profiles default to GPT-6.1 Terra. Saved model choices take precedence.
 No credentials are copied. A second machine needs its own signed-in Codex CLI.
 
 1. Focus Practice and use Ctrl+Alt+Space to enter **use this window**.
 2. Reopen the bar over Practice. Click the mic, ask **What does the button say?** and pause.
-   Dictation ends after about 1.1 seconds of quiet or 20 seconds total. Enter or the square
-   finishes early. Esc discards the recording. Leaving the bar cancels pending dictation.
-3. Edit the draft if needed. Press Enter to submit. Try **Click Next** and check any approval.
-   Local dictation runs on this PC. Submitted model requests include text and selected-window
-   images sent to OpenAI. Avoid sensitive windows. No always-on listening.
+   After roughly one second of quiet, local Whisper transcribes the request and the bar submits it.
+   Model requests send the text and selected-window images to OpenAI. Use a non-sensitive window.
+3. Wait for listening to resume, then say **Click Next**. Review the target before allowing it.
+   The microphone stays open but audio is ignored during processing, actions and approval.
+4. Press Esc or the square Stop button, or say **Stop listening** while listening.
+   Stop clears the selected window. Select it again before the next session.
+
+**Tested here, 2026-12-24.** [Continuous voice test](../windows/check-flow.cjs) with GPT-6 Luna,
+one simulated microphone stream and no Enter between commands. Show numbers displayed the overlay,
+then What does the button say returned Next. The square stopped capture. The [voice loop](../windows/dictation.js)
+drops short noise, stops instead of submitting a 20-second unfinished utterance, and ignores late transcripts.
+Physical microphone performance and pause sensitivity in a noisy room remain unverified.
 
 Automatic language detection misread a short English sample as Thai. English is now the default.
 The optimized server transcribed an 11-second sample in 1.11 seconds after startup. The fallback
-also passed. A simulated microphone passed through the bar worklet and local Whisper to produce
-an editable Stop listening draft. Escape cancelled a second recording. A separate live Codex call
+also passed. A simulated microphone passed through the bar worklet and local Whisper and recognized
+Stop listening locally. Escape cancelled a second recording. A separate live Codex call
 correctly identified the blue app icon. No real microphone or private desktop content was used.
 
 To reproduce, quit the preview and run the following with ELECTRON_RUN_AS_NODE unset.
@@ -84,9 +91,9 @@ test of the packaged preview. The window selection command closed the Windows ac
 and then attempted to read focus before the replacement was ready. The same failure followed
 clearing the number overlay. Both failures returned the selection instructions. The
 [Windows patch](../windows/configure.cjs) waits for reader startup and rechecks the foreground
-window and request lifetime. Selection notes stay visible. Dictation prompts for Enter.
+window and request lifetime. Selection notes stay visible. Voice mode submits after a pause.
 
-With a disposable green window, synthetic speech produced both expected drafts. Submitting
+With a disposable green window, synthetic speech produced both expected commands.
 Show numbers displayed badge 1. Submitting What does the button say returned Next from Codex.
 The packaged preview also passed the same commands via keyboard with the Practice window.
 The shortcut brings up a separate floating bar. Replies appear there as text.
@@ -98,7 +105,7 @@ Omit --speech and the first step for typed commands only.
 
 ```powershell
 .\windows\fixtures.ps1
-& .\.deps\opensky\node_modules\electron\dist\electron.exe "$PWD\windows\check-flow.cjs" --speech --live | Out-Host
+& .\.deps\opensky\node_modules\electron\dist\electron.exe "$PWD\windows\check-flow.cjs" --speech --live --luna | Out-Host
 ```
 
 ## Verified button clicks (2026-12-24)

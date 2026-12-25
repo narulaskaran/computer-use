@@ -55,17 +55,19 @@ async function check() {
   for (let i = 0; i < 160; i++) {
     await wait(100);
     const state = await run(
-      '({text:input.value,mode,stream:!!stream,err:$("sheet").innerText})',
+      '({mode,stream:!!stream,err:$("sheet").innerText})',
     );
-    if (state.text || i === 159) {
+    if (state.err.length > 0 || i === 159) {
       console.log(state);
-      assert.match(state.text, /stop listening/i);
+      assert.match(state.err, /Voice off/i);
       assert(!state.stream);
       break;
     }
   }
+  await run('input.value=""; refresh(); $("go").click();0');
+  await wait(250);
   await run(
-    'input.value=""; refresh(); $("go").click(); document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}));0',
+    'document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape"}));0',
   );
   await wait(650);
   assert(await run('!dictation && !stream && !input.value && mode==="idle"'));

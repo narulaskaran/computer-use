@@ -56,8 +56,16 @@ patch(
   "app/main.js",
   'setupHandler("set",',
   `
-setupHandler("dictate", async (event, data) => {
-  if(!fromBar(event) || !windowOnly.active || !whisper || !config.localVoice ||
+let scopedVoice=null, voiceSequence=0;
+setupHandler("beginScopedVoice", event=>{
+  if(!fromBar(event)||!windowOnly.active||!whisper||busy||reviewing()||!config.localVoice||config.voice===false)
+    throw Error("Local voice unavailable");
+  watchEscape();
+  scopedVoice={id:++voiceSequence,pin:windowOnly.pin};
+  return scopedVoice.id;
+});
+setupHandler("dictate", async (event, data, id) => {
+  if(!scopedVoice || scopedVoice.id!==id || !fromBar(event) || !windowOnly.active || !whisper || !config.localVoice ||
      !(data instanceof ArrayBuffer) || !data.byteLength || data.byteLength>640000 || data.byteLength%640)
      throw Error("Local dictation unavailable");
   const wav = require("./speech").wave(Buffer.from(data),16000);
@@ -65,7 +73,7 @@ setupHandler("dictate", async (event, data) => {
 });
 setupHandler("set",`,
 );
-patch("app/preload.js", '"voice",', '"dictate", "voice",');
+patch("app/preload.js", '"voice",', '"beginScopedVoice", "dictate", "voice",');
 patch(
   "app/bar.js",
   "!!lesson || prefs?.oneWindow || prefs?.wayland",
@@ -82,7 +90,12 @@ patch(
   'const session = await sky.invoke("voice", automatic, trialId);',
   `
   const local = prefs?.oneWindow && !automatic && !trialId;
-  if(local) dictation={blocks:[],spoken:0,quiet:0};
+  if(local) {
+    const id=await sky.invoke("beginScopedVoice");
+    if(v!==version)return;
+    dictation={id};newTurn(dictation);
+    closeSheet();
+  }
   const session = local ? {rate:16000} : await sky.invoke("voice", automatic, trialId);`,
 );
 patch(
@@ -93,7 +106,7 @@ patch(
 patch(
   "app/bar.js",
   '$("stop").onclick = () => sky.send("stop");',
-  '$("stop").onclick = () => dictation ? (dictation.pending ? reset() : finishLocal()) : sky.send("stop");',
+  '$("stop").onclick = () => dictation ? stopLocal("Voice off") : sky.send("stop");',
 );
 patch(
   "app/bar.js",
@@ -101,14 +114,14 @@ patch(
   `if (e.isComposing) return;
   if(dictation && ["Escape","Enter"].includes(e.key)){
     e.preventDefault();
-    if(!e.repeat) e.key==="Escape"?reset():finishLocal();
+    if(e.key==="Escape")stopLocal("Voice off");
     return;
   }`,
 );
 patch(
   "app/bar.js",
   '$("stop").hidden =',
-  `$("stop").title = dictation && !dictation.pending ? "Finish dictation" : "Stop";
+  `$("stop").title = dictation ? "Stop listening" : "Stop";
   $("stop").setAttribute("aria-label",$("stop").title);
   $("stop").hidden =`,
 );
@@ -149,6 +162,7 @@ patch(
   "app/bar.js",
   '  if (kind === "missed" && !text)',
   `
+  if (dictation && dictation.pending) return resumeLocal({kind,text});
   if (prefs?.oneWindow && kind === "note" && text) {
     show("idle");
     showReply(text);
@@ -191,4 +205,64 @@ patch(
       return;
     }
     if (saved) {`,
+);
+
+patch(
+  "app/main.js",
+  "  windowOnly.clear();",
+  "  scopedVoice=null; windowOnly.clear();",
+);
+patch(
+  "app/main.js",
+  'if (!numbers.active) globalShortcut.unregister("Escape");',
+  'if (!numbers.active && !scopedVoice) globalShortcut.unregister("Escape");',
+);
+patch(
+  "app/main.js",
+  'if (!busy && !voice) globalShortcut.unregister("Escape");',
+  'if (!busy && !voice && !scopedVoice) globalShortcut.unregister("Escape");',
+);
+patch(
+  "app/main.js",
+  "if (!busy && !voice && !numbers.active)",
+  "if (!busy && !voice && !numbers.active && !scopedVoice)",
+);
+patch(
+  "app/main.js",
+  "  const handled = manageLearning(input, editor);",
+  `
+  if(editor?.voiceSession!==undefined){
+    if(!scopedVoice || scopedVoice.id!==editor.voiceSession)return;
+    if(!windowOnly.active || !windowOnly.pin || scopedVoice.pin!==windowOnly.pin || busy || reviewing()){
+      stop();return end("note",tr(lostWindow));
+    }
+    if(desktopCommand(input)||browserCommand(input)||isWorkflow(input))
+      return end("note","Type this command outside voice mode.");
+    rememberRequest(input);
+    return run(input,request.number);
+  }
+  const handled = manageLearning(input, editor);`,
+);
+patch(
+  "app/main.js",
+  "          : await act([step], true);",
+  "          : await act([step], !scopedVoice);",
+);
+
+patch(
+  "app/bar.js",
+  '  if (kind === "notice") return notice(problem);',
+  `  if(dictation && ["notice","paused"].includes(kind)){reset();sky.send("stop");}
+  if (kind === "notice") return notice(problem);`,
+);
+patch(
+  "app/bar.js",
+  "  if (e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;",
+  "  if (dictation || e.metaKey || e.ctrlKey || e.altKey || [...e.key].length !== 1) return;",
+);
+
+patch(
+  "app/bar.js",
+  'tr(typed ? "Send" : "Start listening")',
+  'typed ? tr("Send") : prefs?.oneWindow ? "Start continuous voice (auto-send after a pause)" : tr("Start listening")',
 );

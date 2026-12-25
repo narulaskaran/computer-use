@@ -26,7 +26,7 @@ passed. The [combined test](windows.md#command-bar-regression-check) passed with
   Approve changes, recheck target identity and state immediately before execution and never retry a
   click without fresh evidence. Give each request an ID. Stop invalidates pending approvals, queued
   steps and late callbacks. Test correction while an old provider reply is still pending.
-- Evaluate click-to-dictate and draft review before adding continuous voice. Keep a dedicated Stop hotkey.
+- Continuous voice now submits after a pause. Test the threshold with a physical mic. Keep a dedicated Stop hotkey.
   Use existing Codex sign-in for hosted planning only after verifying scope. Start with dummy content.
   Defer extra providers, a second decision model and streaming until timings justify them.
 
