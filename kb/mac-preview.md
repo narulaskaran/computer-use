@@ -31,7 +31,7 @@ The build signs with the first valid Apple Development certificate. Set MAC_SIGN
 ## Investigation & research
 2026-12-25 · **tested here** in [benchmarks](macos.md). Jev routed 16 synthetic commands. One raw screenshot failed and another missed. No live reliability claim.
 ## Product requirements
-In-place Opensky update, local Whisper, local Stop and explicit navigation, Jev for natural commands, reviewed native actions, selected-window visual help only. No background collection, training,. Locked preview settings replace the stock provider and review choices when saved.
+In-place Opensky update, local Whisper, local Stop and explicit navigation, Jev for natural commands, reviewed native actions, selected-window visual help only. No background collection or training. Locked preview settings replace the stock provider and review choices when saved.
 ## Technical design decisions
 Patch a staging copy of the pinned source. Reuse scoped voice and Guard. Keep one-window mode and full review locked. Explicit visual prefixes authorize one verified frame. Jev locates with a nonacting marker. Luna answers with desktop tools disabled. Other requests can send text and bounded button labels to Jev only. Use encrypted local storage for a user-supplied key.
 ## Tradeoffs
