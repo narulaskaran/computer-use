@@ -1,7 +1,8 @@
 # Computer Use
 
-A Windows-first experiment in voice and screen control, with macOS planned. See [the decision](kb/README.md)
-and [implementation plan](kb/plan.md). See the [Windows build and practice guide](kb/windows.md) for the live preview. The comparison below runs offline against a simulated desktop.
+Computer Use is an independent fork of [Opensky](https://github.com/saadkamal/opensky) by **Saad Kamal and Opensky contributors**. Their MIT-licensed desktop app provides the command bar, speech engine, accessibility drivers, provider clients and action review. We maintain patches against [1740d9e](https://github.com/saadkamal/opensky/tree/1740d9ebdb0a1999cabd8ae53bee2277654dc150). See the [original copyright and MIT license](OPENSKY-LICENSE.txt).
+
+Our changes include one-window preview defaults, continuous local dictation, button routing and cross-platform tests. The [Mac preview](kb/mac-preview.md) adds Jev routing and read-only Luna questions. The [Windows preview](kb/windows.md) uses the earlier local button resolver. See [the plan](kb/plan.md) for rollout criteria.
 
 ## Reproduce the comparison
 

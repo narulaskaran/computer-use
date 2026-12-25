@@ -2,8 +2,9 @@
 
 2026-12-24 ? **Our estimate** based on [the offline comparison](architecture.md).
 Start with a small set of changes to Opensky desktop on Windows. Keep the planner portable.
-Bring up macOS after the Windows safety and reliability checks pass.
+The Mac preview is now available for isolated testing. Windows Jev deployment waits for the Mac acceptance gate.
 
+- [Mac preview and build](mac-preview.md) and [Mac test results](macos.md)
 - [Windows preview and live checks](windows.md)
 - [Development plan](plan.md)
 - [Stock desktop tests](desktop.md)

@@ -1,16 +1,22 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
-assert.equal(
-  process.cwd(),
-  path.resolve(__dirname, "../.deps/ComputerUse-win/resources/app"),
-);
+const macPreview =
+  process.cwd() === path.resolve(__dirname, "../.deps/mac-preview");
+if (!macPreview)
+  assert.equal(
+    process.cwd(),
+    path.resolve(__dirname, "../.deps/ComputerUse-win/resources/app"),
+  );
 const pkg = JSON.parse(fs.readFileSync("package.json"));
 Object.assign(pkg, {
   name: "computer-use-preview",
   productName: "Computer Use Preview",
 });
-delete pkg.build;
+if (macPreview) {
+  pkg.build.appId = "dev.computeruse.preview";
+  pkg.build.extraResources = [{ from: "LICENSE", to: "OPENSKY-LICENSE.txt" }];
+} else delete pkg.build;
 fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2));
 function patch(file, before, after) {
   const src = fs.readFileSync(file, "utf8");
@@ -20,13 +26,14 @@ function patch(file, before, after) {
     src.replace(before, () => after),
   );
 }
-patch(
-  "app/main.js",
-  "const waylandOnly =",
-  `
+if (!macPreview)
+  patch(
+    "app/main.js",
+    "const waylandOnly =",
+    `
 app.setAppUserModelId("dev.computeruse.preview");
 const waylandOnly =`,
-);
+  );
 patch(
   "app/main.js",
   "if (server.incomplete && !app.isPackaged) return;",
@@ -170,25 +177,26 @@ patch(
   }
   if (kind === "missed" && !text)`,
 );
-fs.copyFileSync(path.join(__dirname, "button.cjs"), "app/button.cjs");
-patch(
-  "app/main.js",
-  "  if (command === undefined) numbers.clear();",
-  `
+if (!macPreview) {
+  fs.copyFileSync(path.join(__dirname, "button.cjs"), "app/button.cjs");
+  patch(
+    "app/main.js",
+    "  if (command === undefined) numbers.clear();",
+    `
   const {buttonRequest,resolveButton}=require("./button.cjs");
   const names=windows && windowOnly.active ? buttonRequest(input,command) : null;
   if (names) command=undefined;
   if (command === undefined) numbers.clear();`,
-);
-patch(
-  "app/main.js",
-  "  if (!saved && !step && !configured() && !target) {",
-  "  if (!names && !saved && !step && !configured() && !target) {",
-);
-patch(
-  "app/main.js",
-  "    if (saved) {",
-  `    if (names) {
+  );
+  patch(
+    "app/main.js",
+    "  if (!saved && !step && !configured() && !target) {",
+    "  if (!names && !saved && !step && !configured() && !target) {",
+  );
+  patch(
+    "app/main.js",
+    "    if (saved) {",
+    `    if (names) {
       const signal=guard.signal;
       const items=await guard.map({named:true});
       signal.throwIfAborted();
@@ -205,8 +213,8 @@ patch(
       return;
     }
     if (saved) {`,
-);
-
+  );
+}
 patch(
   "app/main.js",
   "  windowOnly.clear();",
@@ -266,3 +274,5 @@ patch(
   'tr(typed ? "Send" : "Start listening")',
   'typed ? tr("Send") : prefs?.oneWindow ? "Start continuous voice (auto-send after a pause)" : tr("Start listening")',
 );
+
+if (macPreview) require("../mac/configure.cjs")(patch);

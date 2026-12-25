@@ -1,0 +1,245 @@
+const test = require("node:test"),
+  assert = require("node:assert/strict"),
+  fs = require("node:fs"),
+  path = require("node:path"),
+  os = require("node:os"),
+  { execFileSync } = require("node:child_process");
+const root = path.resolve(__dirname, ".."),
+  src = path.join(root, ".deps/opensky");
+const { route } = require("./router.cjs");
+const item = {
+  name: "Next",
+  role: "button",
+  x: 10,
+  y: 15,
+  target: { window: "fixture", control: { id: "next" } },
+};
+function fixture() {
+  const controller = new AbortController(),
+    events = [];
+  const ctx = {
+    signal: controller.signal,
+    check: async () => controller.signal.throwIfAborted(),
+    key: () => "fake",
+    map: async () => [item],
+    hit: (items) => items[0],
+    fetch: async (url, { body }) => {
+      events.push(JSON.parse(body));
+      return {
+        ok: true,
+        json: async () => ({
+          answers: { target: { choice: "b0", confidence: 1 } },
+        }),
+      };
+    },
+    select: (i) => events.push(i.name),
+    stop: () => controller.abort(),
+    page: () => assert.fail(),
+    frame: () => assert.fail(),
+    mark: () => assert.fail(),
+  };
+  return { ctx, events };
+}
+test("routing sends labels only and binds the selected ID", async () => {
+  const { ctx, events } = fixture();
+  await route("move forward", ctx);
+  assert.equal(events[1], "Next");
+  assert.deepEqual(JSON.parse(events[0].state[0]), {
+    buttons: { b0: "Next" },
+    request: "move forward",
+  });
+});
+test("Stop is local and late decisions cannot act", async () => {
+  const { ctx, events } = fixture();
+  ctx.fetch = async () => {
+    await route("stop", ctx);
+    return {
+      ok: true,
+      json: () => ({ target: { choice: "b0", confidence: 1 } }),
+    };
+  };
+  await assert.rejects(route("go ahead", ctx));
+  assert.deepEqual(events, []);
+});
+for (const [name, fresh] of Object.entries({
+  duplicate: [item, item],
+  missing: [],
+  replaced: [
+    { ...item, target: { window: "fixture", control: { id: "new" } } },
+  ],
+  moved: [{ ...item, x: 12 }],
+}))
+  test(name + " fails closed", async () => {
+    const { ctx, events } = fixture();
+    let first = true;
+    ctx.map = () => (first ? ((first = false), [item]) : fresh);
+    await route("continue", ctx);
+    assert.equal(events.length, 1);
+  });
+test("visual routing is explicit and never dispatches a click", async () => {
+  const { ctx, events } = fixture();
+  ctx.frame = () => "data:image/png;base64,YQ==";
+  ctx.luna = (q) => q;
+  assert.equal(await route("Ask Luna describe this", ctx), "describe this");
+  ctx.fetch = async () => ({
+    ok: true,
+    json: () => ({
+      target: {
+        box: { left: 0.1, right: 0.3, top: 0.2, bottom: 0.4 },
+        confidence: 0.9,
+      },
+    }),
+  });
+  ctx.mark = (x, y) => [x, y];
+  assert.deepEqual(await route("point to Next", ctx), [200, 300]);
+  assert.deepEqual(events, []);
+});
+test("both patch sets apply cleanly to pinned source and preserve shared scope, approval and voice contracts", (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cu-contract-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  for (const f of ["windows", "mac", "shared"])
+    fs.cpSync(path.join(root, f), path.join(tmp, f), { recursive: true });
+  const renderers = [];
+  for (const dst of ["ComputerUse-win/resources/app", "mac-preview"]) {
+    const cwd = path.join(tmp, ".deps", dst);
+    fs.mkdirSync(cwd, { recursive: true });
+    for (const f of ["app", "package.json"])
+      fs.cpSync(path.join(src, f), path.join(cwd, f), { recursive: true });
+    execFileSync(process.execPath, [path.join(tmp, "windows/configure.cjs")], {
+      cwd,
+    });
+    const read = (f) => fs.readFileSync(path.join(cwd, "app", f), "utf8");
+    for (const f of ["main.js", "bar.js", "preload.js"])
+      execFileSync(process.execPath, ["--check", "app/" + f], { cwd });
+    for (const code of [
+      "oneWindow:true",
+      'reviewMode:"all"',
+      "localVoice:true",
+      "scopedVoice.pin!==windowOnly.pin",
+      "windowOnly.clear()",
+      "await windowOnly.verify()",
+      "scopedBatch(steps)",
+    ])
+      assert(read("main.js").includes(code), code);
+    assert.equal(
+      read("window-only.js"),
+      fs.readFileSync(path.join(src, "app/window-only.js"), "utf8"),
+    );
+    renderers.push(
+      read("bar.js").replace(
+        '"One window · Jev / Ask Luna"',
+        'tr("One window only")',
+      ),
+    );
+  }
+  assert.equal(renderers[0], renderers[1]);
+});
+test("a duplicate arriving during review invalidates the proposal", async () => {
+  const { ctx } = fixture();
+  ctx.select = async (item, recheck) => {
+    ctx.map = async () => [item, item];
+    await recheck();
+    assert.fail("stale approval");
+  };
+  await assert.rejects(route("next please", ctx), /Controls changed/);
+});
+test("untrusted decisions never supply actions or coordinates", async () => {
+  for (const target of [
+    { choice: "b0", confidence: 0.2 },
+    { choice: "click", x: 1, y: 2, confidence: 1 },
+    { choice: "b99", confidence: 1 },
+    null,
+  ]) {
+    const { ctx, events } = fixture();
+    ctx.fetch = async () => ({ ok: true, json: () => ({ target }) });
+    await route("go on", ctx);
+    assert.deepEqual(events, []);
+  }
+});
+for (const platform of ["darwin", "win32"]) {
+  test(
+    platform +
+      " rejects ambiguous sources, resize, lost focus and late frames after Stop",
+    async () => {
+      const {
+        WindowOnly,
+        scopedBatch,
+      } = require("../.deps/opensky/app/window-only");
+      const frame = { x: 10, y: 30, width: 500, height: 400 };
+      const pin = {
+        id: "42",
+        token: "fixture",
+        frame,
+        display: {
+          id: 1,
+          bounds: frame,
+          rotation: 0,
+          scaleFactor: platform === "darwin" ? 2 : 1.25,
+        },
+        ...(platform === "darwin" ? { pid: 12 } : {}),
+      };
+      let target = pin;
+      const source = { id: "window:42:0" };
+      let sources = [source, source];
+      const scope = new WindowOnly(
+        () => true,
+        async () => target,
+        async () => sources,
+      );
+      await assert.rejects(scope.select("fixture"));
+      sources = [source];
+      await scope.select("fixture");
+      assert(await scope.snapshot({ window: "fixture", owner: 12, frame }));
+      target = null;
+      await assert.rejects(scope.verify());
+      target = { ...pin, frame: { ...frame, width: 600 } };
+      await assert.rejects(scope.source());
+      target = pin;
+      const started = Promise.withResolvers(),
+        late = Promise.withResolvers();
+      const pending = scope.read(() => {
+        started.resolve();
+        return late.promise;
+      });
+      await started.promise;
+      scope.clear();
+      late.resolve("fixture");
+      await assert.rejects(pending);
+      assert.throws(() => scopedBatch([{ action: "scroll", dy: 600 }]));
+      scopedBatch([{ action: "press", text: "pagedown" }]);
+    },
+  );
+}
+test("the shared voice loop discards late transcripts and handles Stop locally", async () => {
+  const vm = require("node:vm"),
+    sent = [];
+  let pending = Promise.withResolvers();
+  const context = vm.createContext({
+    sky: { send: (...args) => sent.push(args), invoke: () => pending.promise },
+    document: { addEventListener() {} },
+    reset() {
+      vm.runInContext("dictation=null", context);
+    },
+    show() {},
+    showReply() {},
+  });
+  vm.runInContext(
+    fs.readFileSync(path.join(root, "windows/dictation.js"), "utf8"),
+    context,
+  );
+  const speak = () =>
+    vm.runInContext(
+      "dictation={id:1,blocks:[]};finishLocal(dictation)",
+      context,
+    );
+  const stale = speak();
+  context.reset();
+  pending.resolve("Click Next");
+  await stale;
+  assert.deepEqual(sent, []);
+  pending = Promise.withResolvers();
+  const stop = speak();
+  pending.resolve("Stop listening.");
+  await stop;
+  assert.deepEqual(sent, [["stop"]]);
+});

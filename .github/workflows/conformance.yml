@@ -1,0 +1,26 @@
+name: Desktop conformance
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/checkout@v4
+        with:
+          repository: saadkamal/opensky
+          ref: 1740d9ebdb0a1999cabd8ae53bee2277654dc150
+          path: .deps/opensky
+          persist-credentials: false
+      - run: node --test shared/conformance.test.cjs windows/button.test.cjs .deps/opensky/test/window-only.test.js
+      - run: node prototype/compare.cjs
