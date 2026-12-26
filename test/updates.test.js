@@ -88,6 +88,7 @@ function fixture(answers, overrides = {}) {
     quitAndInstall: () => events.push("install"),
   };
   const client = new Updates({
+    allowUpdates: true,
     app: { getVersion: () => "0.6.2", isPackaged: true },
     platform: "darwin",
     arch: "arm64",

@@ -28,7 +28,7 @@ app.whenReady().then(async () => {
   });
   process.on("message", (msg) => {
     if (msg === "handoff" && w.isFocused()) {
-      const ok = require("../.deps/opensky/node_modules/koffi")
+      const ok = require("koffi")
         .load("user32.dll")
         .func("int AllowSetForegroundWindow(uint32_t)")(process.ppid);
       process.send({ ok });

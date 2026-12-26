@@ -411,8 +411,10 @@ class Subscription {
         this.shortcuts.completed(step);
         return this.done(result || "Done · " + text);
       }
-      if (this.point && (await this.point(text))) {
-        if (!this.closed && g === this.generation) this.done("Marked");
+      const quick = this.point && (await this.point(text));
+      if (quick) {
+        if (!this.closed && g === this.generation)
+          this.done(quick === true ? "Marked" : quick);
         return;
       }
       if (this.closed || g !== this.generation) return;
@@ -422,7 +424,8 @@ class Subscription {
     const view = new View(this);
     const shot = await view.read(() => !this.closed && g === this.generation);
     if (this.closed || g !== this.generation) return;
-    const { image: url, hint } = shot;
+    const { image: url } = shot;
+    const hint = require("./aim.cjs").aim(url, shot.hint);
     this.status("Thinking…");
     const input = [
       { type: "image", url },
@@ -522,7 +525,8 @@ class Subscription {
       this.arm();
       const shot = await active.view.read(() => this.current === active, box);
       if (this.current !== active) return;
-      const { image: imageUrl, hint, prompt } = shot;
+      const { image: imageUrl, prompt } = shot;
+      const hint = require("./aim.cjs").aim(imageUrl, shot.hint);
       const hash = frameHash(imageUrl);
       // Changing between a close-up and a full view always needs a picture,
       // even if every pixel is the same color.

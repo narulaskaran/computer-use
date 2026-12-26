@@ -10,7 +10,7 @@ const launch = (file, args) => {
 launch(path.join(root, "ComputerUse-win/ComputerUse.exe"), []);
 setTimeout(
   () =>
-    launch(path.join(root, "opensky/node_modules/electron/dist/electron.exe"), [
+    launch(path.join(root, "../node_modules/electron/dist/electron.exe"), [
       path.join(__dirname, "practice.cjs"),
     ]),
   1500,

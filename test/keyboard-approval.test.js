@@ -47,6 +47,7 @@ function desktop(platform, client, extra = {}, wait = async () => {}, app) {
     electron: {
       app: {
         commandLine: { appendSwitch() {} },
+        setAppUserModelId() {},
         requestSingleInstanceLock: () => false,
         quit() {},
         on() {},

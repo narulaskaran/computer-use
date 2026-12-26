@@ -16,6 +16,8 @@ const {
 } = require("electron");
 // The request must survive failed session detection. Exit before registering
 // provider handlers or loading saved auto-listen preferences on any fallback.
+if (process.platform === "win32")
+  app.setAppUserModelId("dev.computeruse.preview");
 const waylandOnly = process.env.OPENSKY_WAYLAND_LOCAL === "1";
 const linux = process.platform === "linux";
 const driver = linux ? require("./linux").linux() : require("./native");
@@ -269,7 +271,7 @@ function packagedWhisper() {
   });
   server.incomplete = !server.available();
   // From source, people may not have built it. An installed app always has it.
-  if (server.incomplete && !app.isPackaged) return;
+  if (server.incomplete && (windows || !app.isPackaged)) return;
   whisper = server;
   usePackagedWhisper(server);
 }
@@ -642,7 +644,14 @@ const guard = new Guard({
   strokes: () => driver.strokes?.(),
   inFront: frontNow,
   reviewMode,
-  patchMatches,
+  patchMatches: (old, now, step, area) =>
+    patchMatches(
+      old,
+      now,
+      step,
+      area,
+      mac && windowOnly.active && windowOnly.pin?.frame,
+    ),
   leftText,
   movement,
 });
@@ -1424,8 +1433,7 @@ function choose(id) {
 // the way, or opening it for something else, doesn't.
 async function show({ listen = true } = {}) {
   if (!bar || bar.isDestroyed()) return;
-  const opened =
-    listen && !bar.isVisible() && !visibility?.parked && !setup?.active;
+  const opened = listen && !visibility?.parked && !setup?.active;
   const away = !bar.isVisible() && !visibility?.parked;
   visibility?.cancelFocus?.();
   if (visibility) visibility.parked = false;
@@ -3117,6 +3125,15 @@ function connect() {
     deepseek: DeepSeek,
     custom: CustomGateway,
   }[mode];
+  const halt = (message) => {
+    const listening = voice;
+    stop(message);
+    if (!listening || !/^(?:Action cancelled|Paused · )/.test(message)) return;
+    const token = epoch;
+    setTimeout(() => {
+      if (token === epoch && !voice && !busy && bar.isVisible()) ui("listen");
+    }, 1500);
+  };
   let settled;
   // Only when a request is on its way. While somebody is still talking, the
   // bar stays, with Stop in reach.
@@ -3251,7 +3268,13 @@ function connect() {
       offerStop(token);
       return shot;
     },
-    point: (text) => inPlace(() => guard.point(text, config.language)),
+    point: (text) =>
+      inPlace(() =>
+        fast(text, async () => {
+          prepare();
+          await settled;
+        }),
+      ),
     partial: (text) => ui("partial", text),
     numbers: (text) => {
       const command = numberCommand(text, numbers.active, config.language);
@@ -3272,7 +3295,7 @@ function connect() {
       return act(steps);
     },
     done: (message) => {
-      if (message.startsWith("Paused · ")) return stop(message);
+      if (message.startsWith("Paused · ")) return halt(message);
       // It ended without a word although a step is still missing.
       if (guard.unfinished && /^done[.!]?$/i.test(message))
         return stop("Paused · The target changed. Ask again.");
@@ -3303,7 +3326,7 @@ function connect() {
       clearThinkingBar();
       return hide ?? showStop();
     },
-    error: stop,
+    error: halt,
     status: (text) => {
       if (text === "Listening…") {
         // New speech interrupts the previous task before it can finish and
@@ -3850,6 +3873,7 @@ ipcMain.on("command", (event, input, editor) => {
   if (!fromBar(event) || typeof input !== "string") return;
   if (!input.trim()) return;
   if (waylandOnly) return waylandCommand(event, input);
+  if (spokenStop(input)) return stop();
   const handled = manageLearning(input, editor);
   if (handled) return handled;
   const task = desktopCommand(input);
@@ -3937,6 +3961,65 @@ ipcMain.on("next", (event, act, updateRequest) => {
     number,
   );
 });
+async function fast(text, ready) {
+  if (await guard.point(text, config.language)) return tr("Marked");
+  if (windowOnly.active) return false;
+  await voiceHandoff;
+  const token = epoch;
+  const { signal } = guard;
+  const check = () => {
+    signal.throwIfAborted();
+    if (token !== epoch) throw Error("Cancelled");
+  };
+  const send = async (step, localOnly) => {
+    await aside();
+    await act([step], localOnly);
+  };
+  // Whatever is under the bar can't be read or clicked, so it moves aside.
+  let moved;
+  const aside = async () => {
+    await (moved ??= ready());
+    check();
+  };
+  return require("./router.cjs").route(text, {
+    signal,
+    check,
+    language: config.language,
+    key: () => readKey("openrouter", config, safeStorage, {}),
+    hit: require("./controls/map").hit,
+    // The keyboard may only just be going back to the app. Ask until it's there.
+    map: async (enough) => {
+      await aside();
+      const until = Math.max(performance.now() + 200, handedBack + 350);
+      for (;;) {
+        const items = await guard.map({ named: true });
+        check();
+        if (enough(items) || performance.now() >= until) return items;
+        await delay(30);
+      }
+    },
+    act: (step) => send(step, false),
+    move: (step) => send(step, true),
+    select: async (item) => {
+      // The page can still be painting the last click. Nothing was sent if the
+      // target changed, so look again. What someone approved is never retried.
+      for (let left = 3; ; left--) {
+        let sent = false;
+        try {
+          await guard.select(item);
+          check();
+          sent = true;
+          return await act([{ action: "click", x: item.x, y: item.y }]);
+        } catch (error) {
+          check();
+          const unsent = !sent || error.redrawn;
+          if (!left || !unsent || guard.answered) throw error;
+          await delay(100);
+        }
+      }
+    },
+  });
+}
 async function run(input, command) {
   if (desktopCommand(input))
     return end("note", tr("Type computer commands in the bar."));
@@ -4035,8 +4118,11 @@ async function run(input, command) {
         arm();
         status(tr("Looking at your screen"));
       }
-      if (await guard.point(input, config.language)) {
-        if (token === epoch) finish(tr("Marked"));
+      const quick = await fast(input, async () => {
+        if (visibility.park()) await delay(55);
+      });
+      if (quick) {
+        if (token === epoch) finish(quick);
         return;
       }
       if (token !== epoch) return;
@@ -4146,6 +4232,52 @@ else
         console.warn("Could not read preferences. Using defaults.");
       }
     }
+    config = {
+      shortcut: "Control+Alt+Space",
+      ...config,
+      ...(config.defaults !== 2 && {
+        defaults: 2,
+        onboarded: true,
+        provider: "chatgpt",
+        models: { ...config.models, chatgpt: "gpt-6-luna" },
+        language: "en",
+        voice: true,
+        localVoice: true,
+        autoListen: true,
+        oneWindow: false,
+        reviewMode: "matters",
+        asksLess: true,
+      }),
+      automaticUpdates: false,
+    };
+    if (process.argv.includes("--permission-status")) {
+      const p = require("electron").systemPreferences;
+      console.log(
+        JSON.stringify({
+          accessibility: p.isTrustedAccessibilityClient(false),
+          screen: p.getMediaAccessStatus("screen"),
+          microphone: p.getMediaAccessStatus("microphone"),
+        }),
+      );
+      return app.exit(0);
+    }
+    if (process.argv.includes("--import-jev-key")) {
+      try {
+        const key = fs.readFileSync(0, "utf8").trim();
+        if (
+          !/^sk-or-[a-zA-Z0-9_-]+$/.test(key) ||
+          !safeStorage.isEncryptionAvailable()
+        )
+          throw Error("Storage unavailable");
+        write({
+          ...config,
+          routerSecret: safeStorage.encryptString(key).toString("base64"),
+        });
+        return app.exit(0);
+      } catch {
+        return app.exit(2);
+      }
+    }
     packagedWhisper();
     useConnectorFolder(path.join(app.getPath("userData"), "connector"));
     // Voice works with every model here. Keep the choice of anyone who made one.
@@ -4240,7 +4372,7 @@ else
     }
     const toggle = () => {
       if (!bar.isVisible() && setup?.pressed()) return;
-      if (bar.isVisible() && bar.isFocused()) {
+      if (voice || (bar.isVisible() && bar.isFocused())) {
         stop();
         hideBar();
       } else {

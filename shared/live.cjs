@@ -84,7 +84,7 @@ function fixture() {
       },
       allow = () => {};
     if (win) {
-      const user = require("../.deps/opensky/node_modules/koffi").load("user32.dll");
+      const user = require("koffi").load("user32.dll");
       const active = user.func("intptr_t GetForegroundWindow()"),
         press = user.func("void keybd_event(uint8_t, uint8_t, uint32_t, uintptr_t)"),
         let_ = user.func("int AllowSetForegroundWindow(uint32_t)");
@@ -300,7 +300,7 @@ navigator.mediaDevices.getUserMedia=async()=>{
   return out.stream;
 };0`;
 function say(text, dir) {
-  if (!win) return require("../.deps/opensky/scripts/synthetic-speech")(16000, text, "Samantha");
+  if (!win) return require("../scripts/synthetic-speech")(16000, text, "Samantha");
   const file = path.join(dir, "say.wav");
   run("powershell", [
     "-NoProfile",
@@ -354,7 +354,7 @@ async function main() {
     process.on(name, () => (stopping = true));
   try {
     child = spawn(
-      require("../.deps/opensky/node_modules/electron"),
+      require("electron"),
       [__filename],
       {
         stdio: ["ignore", "ignore", "inherit", "ipc"],

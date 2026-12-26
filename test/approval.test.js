@@ -400,7 +400,7 @@ test("the guard asks only for what could cost something", async () => {
   assert(asked[0].hand);
 });
 
-test("a numbered choice and a saved workflow still ask every time", async () => {
+test("ordinary numbered choices follow review mode, saved workflows still ask", async () => {
   const { guard, asked } = setup({});
   guard.observation = {
     frame: "frame",
@@ -417,7 +417,7 @@ test("a numbered choice and a saved workflow still ask every time", async () => 
     ],
   };
   await guard.before({ ...middle }, async () => {});
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, 0);
   const saved = setup({});
   await saved.guard.observe("frame");
   await saved.guard.before({ ...middle }, async () => {}, {
@@ -562,7 +562,8 @@ test("speech can't allow a numbered or saved step that pays, deletes or runs", a
     const { guard, asked } = setup({ name });
     guard.observation = { frame: "frame", map: [numbered(name)] };
     await guard.before({ ...middle }, async () => {});
-    assert.equal(heard(asked[0]), allowed, name);
+    if (name === "Search") assert.equal(asked.length, 0);
+    else assert.equal(heard(asked[0]), allowed, name);
   }
   for (const [app, allowed] of [
     [chat, true],

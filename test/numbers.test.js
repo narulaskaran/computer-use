@@ -247,11 +247,20 @@ test("changed or declined targets never activate or fall back to coordinates", a
   assert(!events.some((e) => e[0] === "press"));
 });
 
-test("numbered selections always show review, and declining prevents activation", async (t) => {
+test("ordinary numbered selections respect review mode and cancellation", async (t) => {
   for (const mode of ["all", "matters", "never"]) {
     const declined = setup(t, undefined, mode);
     await declined.numbers.run("show");
     declined.state.allow = false;
+    if (mode !== "all") {
+      await declined.numbers.run(2);
+      assert(!declined.events.some((e) => e[0] === "review"), mode);
+      assert(
+        declined.events.some((e) => e[0] === "press"),
+        mode,
+      );
+      continue;
+    }
     await assert.rejects(declined.numbers.run(2), /cancelled/);
     assert(
       declined.events.some((e) => e[0] === "review" && e[2] === 2),

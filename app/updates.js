@@ -117,6 +117,8 @@ class Updates {
     shell,
     busy,
     beforeRestart,
+    // Upstream releases would overwrite this fork.
+    allowUpdates = false,
     request = fetch,
     platform = process.platform,
     arch = process.arch,
@@ -133,6 +135,7 @@ class Updates {
       shell,
       busy,
       beforeRestart,
+      allowUpdates,
       request,
       platform,
       arch,
@@ -149,7 +152,7 @@ class Updates {
   // asks GitHub, nothing is sent.
   schedule(choice) {
     this.close();
-    this.enabled = choice === true && this.app.isPackaged;
+    this.enabled = this.allowUpdates && choice === true && this.app.isPackaged;
     if (this.updater) this.updater.autoInstallOnAppQuit = this.enabled;
     if (!this.enabled) return;
     this.launchTimer = setTimeout(() => this.check(false), 30000);
@@ -209,6 +212,7 @@ class Updates {
   // A daily check is quiet: it downloads the update and leaves an offer.
   // Someone who asks while that runs joins it instead of starting another.
   async check(manual = true) {
+    if (!this.allowUpdates) return;
     if (this.checking) {
       if (!manual || !this.quiet) return;
       this.quiet = false;

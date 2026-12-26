@@ -61,7 +61,8 @@ function region(frame, step, marker, area) {
 }
 // A text box is small, so it gets what a click's patch gets.
 const few = 78;
-function patchMatches(old, current, step, area) {
+const pill = { width: 92, height: 52 };
+function patchMatches(old, current, step, area, win) {
   if (!old || !current) return false;
   if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
   const a = region(old, step, null, area),
@@ -72,6 +73,21 @@ function patchMatches(old, current, step, area) {
   const first = a.toBitmap(),
     second = b.toBitmap();
   if (!first.length || first.length !== second.length) return false;
+  let covered = () => false;
+  if (win) {
+    const full = nativeImage.createFromDataURL(old).getSize();
+    const at = placeOf(full, step, area) || { x: 0, y: 0 };
+    const w = (pill.width * full.width) / win.width,
+      h = (pill.height * full.height) / win.height;
+    const own =
+      step.action.includes("click") &&
+      (step.x * full.width) / 1000 < w &&
+      (step.y * full.height) / 1000 < h;
+    if (!own)
+      covered = (i) =>
+        at.x + ((i / 4) % size.width) < w &&
+        at.y + Math.floor(i / 4 / size.width) < h;
+  }
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
   let different = 0;
   const limit = Math.min(
@@ -79,7 +95,8 @@ function patchMatches(old, current, step, area) {
     Math.max(area ? few : 0, Math.ceil((first.length / 4) * 0.003)),
   );
   for (let i = 0; i < first.length; i += 4)
-    if (differs(first, second, i) && ++different > limit) return false;
+    if (differs(first, second, i) && !covered(i) && ++different > limit)
+      return false;
   return true;
 }
 const apart = (a, b, i) =>

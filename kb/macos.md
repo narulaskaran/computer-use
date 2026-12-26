@@ -19,7 +19,7 @@ The desktop benchmark refused both. A successful comparison exit asserts these k
 
 ## Reproduced integration limits
 
-**Tested here**, 2026-12-24. Sources are button.cjs (since replaced by [router.cjs](../shared/router.cjs)), [configure.cjs](../windows/configure.cjs), upstream app/controls/mac.js and app/controls/map.js.
+**Tested here**, 2026-12-24. Sources are button.cjs (since replaced by [router.cjs](../app/router.cjs)), the former Windows patch script, upstream app/controls/mac.js and app/controls/map.js.
 
 - **Medium · Our generic button command cannot select the lone page button on Mac Practice.** Load [Practice](../windows/practice.html) in a separate Electron process with force-renderer-accessibility. Focus it, request snapshot from app/controls/worker.js, call controlMap(snapshot, snapshot.frame), then resolveButton(items, [], hit). Expected the Windows practice flow to choose Next. Actual result was null on all six snapshots. Close, Full screen and Minimize are also buttons. The exact Next or Reset label resolved each time. This is a safe refusal in a direct module test. The installed route itself is Windows-only.
 - **Build boundary, intentional.** Node 24 running [build.cjs](../windows/build.cjs#L5) exits with “Use Node 24 on Windows x64”. [try.cjs](../windows/try.cjs) launches two .exe paths. configure.cjs asserts a Windows bundle directory, check.cjs imports the bundled Windows adapter, and speech.cjs invokes curl.exe and tar.exe. The packaged flow and voice checks require that bundle. No Mac launcher was tested for our layer.
@@ -105,4 +105,4 @@ Score each center against the original target rectangle. For badges, .deps/badge
 
 ## Where Luna clicks · 2026-12-25
 
-**Tested here**, 2026-12-25. GPT-6 Luna through Codex, ten targets, one trial each: seven on Opensky screenshots from upstream scripts/pointing.js and three on our own test page. Told only to give a position, it hit 3/10, often about 100 pixels off, and reported success anyway. Told the image size and to answer in thousandths, 10/10. Told the size and to answer in pixels, 8/10. [aim.cjs](../shared/aim.cjs) now adds the size to each picture. Ten targets on simple pictures do not establish accuracy on dense apps.
+**Tested here**, 2026-12-25. GPT-6 Luna through Codex, ten targets, one trial each: seven on Opensky screenshots from upstream scripts/pointing.js and three on our own test page. Told only to give a position, it hit 3/10, often about 100 pixels off, and reported success anyway. Told the image size and to answer in thousandths, 10/10. Told the size and to answer in pixels, 8/10. [aim.cjs](../app/aim.cjs) now adds the size to each picture. Ten targets on simple pictures do not establish accuracy on dense apps.

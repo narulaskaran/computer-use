@@ -4,7 +4,7 @@ const { EventEmitter } = require("node:events");
 const { local, validate, tool, programs } = require("../app/commands");
 const { openWindowsApp } = require("../app/windows-apps");
 
-test("only Windows advertises and accepts these installed apps", () => {
+test("only Windows advertises these apps, Macs can open installed copies", () => {
   const names =
     tool.parameters.properties.steps.items.properties.text.description
       .split(": ")[1]
@@ -23,10 +23,13 @@ test("only Windows advertises and accepts these installed apps", () => {
     assert.deepEqual(local(input, "en", "win32"), step);
     assert.deepEqual(local("open " + name, "en", "win32"), step);
     for (const platform of ["darwin", "linux"])
-      assert.equal(local("open " + name, "en", platform), undefined);
+      assert.deepEqual(
+        local("open " + name, "en", platform),
+        Object.hasOwn(programs, name) ? step : undefined,
+      );
     assert.equal(names.includes(name), process.platform === "win32");
     const proposed = [{ action: "open", text: label }];
-    if (process.platform === "win32")
+    if (process.platform === "win32" || Object.hasOwn(programs, name))
       assert.deepEqual(validate(proposed), [step]);
     else assert.throws(() => validate(proposed), /Unsupported app/);
   }

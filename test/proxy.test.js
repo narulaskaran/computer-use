@@ -167,7 +167,7 @@ test(
     // A proxy could read what goes to these, such as a key or a screenshot.
     const own = http.createServer((request, response) => response.end("own"));
     t.after(() => (own.close(), own.closeAllConnections()));
-    own.listen(0);
+    own.listen(0, "127.0.0.1");
     await once(own, "listening");
     const { port, family } = own.address();
     for (const host of [

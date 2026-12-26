@@ -16,15 +16,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - uses: actions/checkout@v4
-        with:
-          repository: saadkamal/opensky
-          ref: 1740d9ebdb0a1999cabd8ae53bee2277654dc150
-          path: .deps/opensky
-          persist-credentials: false
-      - run: node --test shared/conformance.test.cjs .deps/opensky/test/window-only.test.js
-      - run: node prototype/compare.cjs
+      - run: node scripts/check-lockfile.js
       - run: npm ci --ignore-scripts
-        working-directory: .deps/opensky
-      - run: node shared/upstream.cjs
-        if: runner.os == 'macOS'
+      - run: npm run check
+      - run: node prototype/compare.cjs

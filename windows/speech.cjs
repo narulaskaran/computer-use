@@ -29,6 +29,6 @@ module.exports = (out) => {
   // Git for Windows puts its own tar first on PATH. It reads "D:" as a host.
   const tar = path.join(process.env.SystemRoot, "System32/tar.exe");
   execFileSync(tar, ["-xf", zip, "-C", out, "resources/whisper"]);
-  const { model, modelDigest } = require("../.deps/opensky/app/whisper");
+  const { model, modelDigest } = require("../app/whisper");
   assert.equal(digest(path.join(out, "resources/whisper", model)), modelDigest);
 };

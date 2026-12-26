@@ -8,14 +8,8 @@ assert(
     parseInt(process.versions.node) >= 22,
   "Use Node 24 on Windows x64",
 );
-process.chdir(path.resolve(__dirname, "../.deps/opensky"));
-const git = (...args) => run("git", args, { encoding: "utf8" }).trim();
-assert.equal(
-  git("rev-parse", "HEAD"),
-  "1740d9ebdb0a1999cabd8ae53bee2277654dc150",
-);
-assert.equal(git("status", "--porcelain"), "");
-const out = path.resolve("../ComputerUse-win");
+process.chdir(path.resolve(__dirname, ".."));
+const out = path.resolve(".deps/ComputerUse-win");
 const bundle = path.join(out, "resources/app");
 assert(
   !fs.existsSync(out),
@@ -62,5 +56,8 @@ for (const name of [
 process.chdir(bundle);
 install("--omit=dev");
 require("./speech.cjs")(out);
-require("./configure.cjs");
+fs.writeFileSync(
+  "package.json",
+  JSON.stringify(require("../shared/manifest.cjs")(process.platform), null, 2),
+);
 console.log(out + "/ComputerUse.exe");

@@ -1,3 +1,5 @@
+> Archived upstream Opensky documentation for version 0.9.14. See [Computer Use](README.md) for this fork.
+
 # Opensky design
 
 This is how Opensky looks, reads and behaves, and why. Follow it for anything a person can see or hear. It’s written for people and coding agents alike, and `npm run check` enforces the parts a test can check.

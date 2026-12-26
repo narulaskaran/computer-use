@@ -201,6 +201,12 @@ function createAdapter(lib) {
       check();
       const out = [null];
       const code = fn(el, ...args, out);
+      if (code === -25201 && fn === children && named) {
+        const list = copy(attribute, el, args[0]);
+        if (list && type(list) !== arrayType)
+          throw Error("Invalid AX children");
+        return list;
+      }
       if (code) {
         // Unsupported attributes and absent values are normal. A stale
         // element or failed call could hide another match for the name.

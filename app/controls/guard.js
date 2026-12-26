@@ -236,7 +236,7 @@ class Guard {
   asks(step, item, kind) {
     // A numbered selection is chosen locally from a badge, so it always gets
     // the preview and one-time approval promised in SECURITY.md.
-    if (item?.number != null) return true;
+    if (item?.number != null && !item.name) return true;
     const mode = this.reviewMode();
     if (mode === "never") return false;
     // Ask when a mistake would pay, send, delete, move or record something.

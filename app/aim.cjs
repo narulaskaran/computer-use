@@ -7,7 +7,7 @@ function size(url) {
   if (b.length > 24 && b.readUInt32BE(0) === 0x89504e47)
     return [b.readUInt32BE(16), b.readUInt32BE(20)];
   // Walk the JPEG segments up to the frame header.
-  for (let i = 2; i + 9 < b.length && b[i] === 0xff; ) {
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff;) {
     const kind = b[i + 1];
     if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind))
       return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];

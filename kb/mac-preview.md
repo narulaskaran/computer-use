@@ -24,14 +24,15 @@ Speech becomes text on this Mac. Names that look like secrets, email addresses o
 Follow the source checkout in the root README. Use Apple silicon, Node 24, npm, CMake and Xcode command line tools. Unset ELECTRON_RUN_AS_NODE. Run from the repository root.
 
 ```sh
-node --test shared/conformance.test.cjs
-node shared/upstream.cjs
+npm ci --ignore-scripts
+npm run check
+node node_modules/electron/install.js
 node mac/build.cjs
 node mac/install.cjs
 node shared/live.cjs 3
 ```
 
-[upstream.cjs](../shared/upstream.cjs) runs Opensky's own tests against the patched app and names the few that may differ. It needs `npm ci --ignore-scripts` in .deps/opensky.
+The test suite includes both the fork’s conformance checks and Opensky’s tests. The live test also needs the Electron executable.
 
 [live.cjs](../shared/live.cjs) drives the installed app with real speech recognition, Jev, Luna and native input. It takes the keyboard for a few minutes. Give it a task name, or several with commas, to run less. Pictures reach Luna only while a test page covers the whole display. It uses clips instead of the microphone.
 

@@ -1,6 +1,6 @@
 # Computer Use research
 
-2026-12-25. Current decision: patch a pinned Opensky rather than build our own app. Named controls are clicked
+2026-12-26. User decision recorded in the [fork overview](../README.md). Maintain Opensky directly in this repository. Named controls are clicked
 locally, Jev handles short unclear commands, and GPT-6 Luna looks at the screen for the rest.
 The Mac and Windows apps are installed and passed the same live test, with synthetic speech and our own test pages.
 

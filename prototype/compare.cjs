@@ -1,10 +1,5 @@
 const assert = require('node:assert/strict');
-const {execFileSync} = require('node:child_process');
-const root = require('node:path').resolve(__dirname, '../.deps/opensky');
-const revision = '1740d9ebdb0a1999cabd8ae53bee2277654dc150';
-const git = (...args) => execFileSync('git', ['-C', root, ...args], {encoding:'utf8'}).trim();
-assert.equal(git('rev-parse','HEAD'), revision);
-assert.equal(git('status','--porcelain','--','app','scripts'), '');
+const root = require('node:path').resolve(__dirname, '..');
 const {createSession} = require(root+'/app/headless/cli');
 const {createRunner} = require(root+'/app/headless/runner');
 const {scopedBatch} = require(root+'/app/window-only');

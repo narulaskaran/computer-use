@@ -51,9 +51,15 @@ function appName(text) {
     .replace(/\.app$/, "");
   return Object.hasOwn(aliases, name) ? aliases[name] : name;
 }
+const listedApps = [...appNames];
+if (process.platform === "darwin")
+  require("./apps.cjs")(programs, appNames, appName);
 // Keep the initial instructions and first-call correction in sync.
 const openHint =
-  "Use open only for listed app and folder names. It cannot search. For an unlisted app, use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
+  (process.platform === "darwin"
+    ? "Use open only for listed app and folder names, or the exact name of another installed app. It cannot search. For an unlisted app that does not open,"
+    : "Use open only for listed app and folder names. It cannot search. For an unlisted app,") +
+  " use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
 const shortcutHint =
   "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
 
@@ -183,7 +189,9 @@ function local(input, language, platform = process.platform) {
   const text = spoken(input);
   // "Open up Safari", "open the calculator app" and "open my pictures folder".
   const open =
-    /^open (?:up )?(?:(?:my|the) )?([a-z ]+?)(?: (app|folder))?$/.exec(text);
+    /^(?:open(?: up)?|launch|start|switch to|bring up) (?:(?:my|the) )?([a-z0-9 .&'+-]+?)(?: (app|folder))?$/.exec(
+      text,
+    );
   if (open) {
     const name = appName(open[1]);
     const kind = open[2];
@@ -321,7 +329,7 @@ const tool = {
               type: "string",
               description:
                 "Literal typing, label, shortcut or app name: " +
-                appNames.join(", "),
+                listedApps.join(", "),
             },
             dy: {
               type: "integer",

@@ -478,7 +478,7 @@ async function listenOnOpen() {
     !prefs.autoListen
   )
     return;
-  if (!["ready", "test"].includes(prefs.permissions.mic)) return;
+  if (!["ready", "test", "allow"].includes(prefs.permissions.mic)) return;
   if (voice || busy || mode !== "idle" || input.value) return;
   if (!$("settings").hidden || !$("sheet").hidden) return;
   waiting = true;
@@ -786,7 +786,8 @@ sky.on("ui", async (name, data) => {
       break;
     case "opened":
       // Opening the bar again starts something new.
-      if (mode === "paused") show("idle");
+      if (["paused", "done"].includes(mode)) show("idle");
+      if ($("sheet").dataset.kind !== "offer") closeSheet();
       opened = true;
       listenOnOpen();
       break;

@@ -36,6 +36,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       commandLine: { appendSwitch() {} },
       relaunch() {},
       exit() {},
+      setAppUserModelId() {},
       requestSingleInstanceLock: () => false,
       quit() {},
       on() {},

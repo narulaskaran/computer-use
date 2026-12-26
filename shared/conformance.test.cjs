@@ -2,30 +2,11 @@ const test = require("node:test"),
   assert = require("node:assert/strict"),
   fs = require("node:fs"),
   path = require("node:path"),
-  os = require("node:os"),
   { execFileSync } = require("node:child_process");
-const root = path.resolve(__dirname, ".."),
-  src = path.join(root, ".deps/opensky");
-// Stage both apps once, as the build scripts do.
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cu-contract-"));
-test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
-for (const f of ["windows", "mac", "shared"])
-  fs.cpSync(path.join(root, f), path.join(tmp, f), { recursive: true });
-const [win, mac] = ["ComputerUse-win/resources/app", "mac-preview"].map(
-  (dst) => {
-    const cwd = path.join(tmp, ".deps", dst);
-    fs.mkdirSync(cwd, { recursive: true });
-    for (const f of ["app", "package.json"])
-      fs.cpSync(path.join(src, f), path.join(cwd, f), { recursive: true });
-    execFileSync(process.execPath, [path.join(tmp, "windows/configure.cjs")], {
-      cwd,
-    });
-    return cwd;
-  },
-);
-const read = (cwd, f) => fs.readFileSync(path.join(cwd, "app", f), "utf8");
-const { route, named, simple } = require(path.join(mac, "app/router.cjs"));
-const { hit, controlMap } = require(path.join(mac, "app/controls/map"));
+const root = path.resolve(__dirname, "..");
+const read = (f) => fs.readFileSync(path.join(root, "app", f), "utf8");
+const { route, named, simple } = require("../app/router.cjs");
+const { hit, controlMap } = require("../app/controls/map");
 
 let id = 0;
 const control = (name, left = id * 20, role = "button") => ({
@@ -193,8 +174,7 @@ test("names that look like secrets, addresses or codes never reach Jev", async (
   const { controls: listed } = JSON.parse(f.sent[0].state[0]);
   assert.deepEqual(Object.values(listed), ["Next"]);
   // Both platforms have to read controls through that filter.
-  for (const cwd of [win, mac])
-    assert.match(read(cwd, "controls/guard.js"), /controlMap\(s, bounds, named\)/);
+  assert.match(read("controls/guard.js"), /controlMap\(s, bounds, named\)/);
 });
 
 test("spoken keys and dictation stay here", async () => {
@@ -207,7 +187,7 @@ test("spoken keys and dictation stay here", async () => {
 test("installed Mac apps open by their spoken names, and stay out of prompts", () => {
   const programs = { chrome: ["Google Chrome"] },
     names = ["chrome"];
-  require("./apps.cjs")(
+  require("../app/apps.cjs")(
     programs,
     names,
     (n) => ({ "google chrome": "chrome", "microsoft word": "word" })[n] ?? n,
@@ -217,63 +197,68 @@ test("installed Mac apps open by their spoken names, and stay out of prompts", (
   assert.deepEqual(programs.zoom, ["zoom.us"]);
   assert.deepEqual(programs.word, ["Microsoft Word"]);
   assert.deepEqual(programs.chrome, ["Google Chrome"]);
-  const code = read(mac, "commands.js");
+  const code = read("commands.js");
   assert(code.includes('listedApps.join(", ")'));
   assert(!code.includes('appNames.join(", ")'));
-  const { local } = require(path.join(mac, "app/commands"));
+  const { local } = require(path.join(root, "app/commands"));
   for (const say of ["open Safari", "switch to Safari", "launch safari app"])
     assert.deepEqual(local(say, "en"), { action: "open", text: "browser" });
   assert.equal(local("open the pod bay doors", "en"), undefined);
 });
 test("Luna is told the size of every picture", () => {
-  const { aim, size } = require("./aim.cjs");
-  const shots = path.join(src, "docs/benchmarks/screenshots");
+  const { aim, size } = require("../app/aim.cjs");
+  const shots = path.join(root, "docs/benchmarks/screenshots");
   const url = (type, file) =>
     `data:image/${type};base64,` + fs.readFileSync(file).toString("base64");
   assert.deepEqual(size(url("png", shots + "/command.png")), [960, 232]);
   const jpeg = fs
-    .readdirSync(path.join(src, "test/fixtures"))
+    .readdirSync(path.join(root, "test/fixtures"))
     .find((f) => f.endsWith(".jpg"));
-  const [w, h] = size(url("jpeg", path.join(src, "test/fixtures", jpeg)));
+  const [w, h] = size(url("jpeg", path.join(root, "test/fixtures", jpeg)));
   assert(w > 100 && h > 100 && w < 8000 && h < 8000);
-  assert.match(aim(url("png", shots + "/command.png"), "more"), /960 by 232.*\nmore$/s);
+  assert.match(
+    aim(url("png", shots + "/command.png"), "more"),
+    /960 by 232.*\nmore$/s,
+  );
   assert.equal(aim("sample", "more"), "more");
-  assert.equal(read(mac, "codex.js").split('require("./aim.cjs")').length, 3);
+  assert.equal(read("codex.js").split('require("./aim.cjs")').length, 3);
 });
-test("both apps are the same except for native lines", () => {
-  for (const cwd of [win, mac])
-    for (const f of ["main.js", "bar.js", "codex.js", "commands.js"])
-      execFileSync(process.execPath, ["--check", "app/" + f], { cwd });
-  const own = {
-    "main.js": (s) =>
-      s
-        .replace('app.setAppUserModelId("dev.computeruse.preview");\n', "")
-        .replace("server.incomplete && !app.isPackaged", "server.incomplete")
-        .replace(
-          /\n  patchMatches: \(old, now, step, area\) =>\n.*/,
-          "\n  patchMatches,",
-        ),
-  };
-  const native = ["controls/mac.js", "controls/review.js"];
-  for (const f of fs.readdirSync(path.join(win, "app"), { recursive: true })) {
-    if (!/\.c?js$/.test(f) || native.includes(f.replaceAll("\\", "/"))) continue;
-    const same = own[f] ?? ((s) => s);
-    assert.equal(same(read(win, f)), same(read(mac, f)), f);
-  }
-  const pkg = (cwd) =>
-    JSON.parse(fs.readFileSync(path.join(cwd, "package.json")));
-  assert.equal(pkg(mac).productName, "Opensky");
-  assert.equal(pkg(mac).build.appId, "app.opensky.desktop.dev");
-  assert.equal(pkg(win).productName, "Computer Use Preview");
+test("the shared app ships with distinct desktop identities", () => {
+  for (const f of ["main.js", "bar.js", "codex.js", "commands.js"])
+    execFileSync(process.execPath, ["--check", "app/" + f], { cwd: root });
+  const manifest = require("./manifest.cjs");
+  const mac = manifest("darwin"),
+    win = manifest("win32");
+  assert.equal(mac.productName, "Opensky");
+  assert.equal(mac.build.appId, "app.opensky.desktop.dev");
+  assert.equal(win.productName, "Computer Use Preview");
+  assert.equal(win.build, undefined);
+  assert.equal(win.main, mac.main);
+});
+test("upstream updates cannot replace the fork", async () => {
+  const { Updates } = require("../app/updates");
+  const updates = new Updates({
+    app: { getVersion: () => "0.9.14", isPackaged: true },
+    request: assert.fail,
+  });
+  updates.schedule(true);
+  assert.equal(updates.enabled, false);
+  await updates.check();
+  assert.equal(updates.offer, null);
 });
 test("defaults apply once, updates stay off and one key toggles voice", () => {
-  const main = read(mac, "main.js");
+  const main = read("main.js");
   const block = main.slice(
     main.indexOf('    config = {\n      shortcut: "Control'),
     main.indexOf('    if (process.argv.includes("--permission-status"))'),
   );
-  const start = (config) => new Function("config", block + "return config")(config);
-  const first = start({ reviewMode: "all", oneWindow: true, routerSecret: "x" });
+  const start = (config) =>
+    new Function("config", block + "return config")(config);
+  const first = start({
+    reviewMode: "all",
+    oneWindow: true,
+    routerSecret: "x",
+  });
   assert.equal(first.reviewMode, "matters");
   assert.equal(first.oneWindow, false);
   assert.equal(first.autoListen, true);
@@ -281,7 +266,7 @@ test("defaults apply once, updates stay off and one key toggles voice", () => {
   const chosen = start({ ...first, reviewMode: "all", automaticUpdates: true });
   assert.equal(chosen.reviewMode, "all");
   assert.equal(chosen.automaticUpdates, false);
-  assert(read(mac, "updates.js").includes("this.enabled = false;"));
+
   assert(main.includes("if (voice || (bar.isVisible() && bar.isFocused())) {"));
 });
 test("the Mac guard ignores the sharing pill only where it is drawn", () => {
@@ -300,7 +285,7 @@ test("the Mac guard ignores the sharing pill only where it is drawn", () => {
   assert.deepEqual(
     JSON.parse(
       execFileSync(process.execPath, ["-e", compare], {
-        cwd: mac,
+        cwd: root,
         encoding: "utf8",
       }),
     ),

@@ -10,14 +10,9 @@ assert(
 const { identity } = require("./signing.cjs");
 const signer = identity();
 const root = path.resolve(__dirname, "../.deps"),
-  src = path.join(root, "opensky"),
+  src = path.resolve(__dirname, ".."),
   out = path.join(root, "mac-preview");
 process.chdir(src);
-assert.equal(
-  run("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-  "1740d9ebdb0a1999cabd8ae53bee2277654dc150",
-);
-assert.equal(run("git", ["status", "--porcelain"], { encoding: "utf8" }), "");
 const exec = (cmd, ...args) => run(cmd, args, { stdio: "inherit" });
 exec(process.execPath, "scripts/check-lockfile.js");
 exec(process.execPath, "scripts/whisper.js");
@@ -47,7 +42,10 @@ exec(
   "--no-audit",
   "--no-fund",
 );
-require("../windows/configure.cjs");
+fs.writeFileSync(
+  "package.json",
+  JSON.stringify(require("../shared/manifest.cjs")(process.platform), null, 2),
+);
 for (const name of [
   "main.js",
   "bar.js",

@@ -131,8 +131,7 @@ async function route(input, ctx) {
     return "Done";
   }
   if (!names && !simple(text)) return false;
-  const match = (items) =>
-    items.filter((i) => names?.includes(norm(i.name)));
+  const match = (items) => items.filter((i) => names?.includes(norm(i.name)));
   // An app that just opened can take a moment to list more than its frame.
   const found = await ctx.map((all) =>
     names ? match(all).length : all.some((i) => !windowButton(i)),
