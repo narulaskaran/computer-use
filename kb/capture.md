@@ -1,5 +1,13 @@
 ﻿# Capture and model boundary
 
+## OpenRouter estimate · 2026-12-26
+
+**Developer claim.** [Muse Ember 1.1 on OpenRouter](https://openrouter.ai/meta/muse-ember-1.1) supports images and tools and lists $0.07 per million input tokens and $0.35 per million output tokens. [Meta’s image guide](https://dev.meta.ai/docs/media-understanding) estimates 1,300–1,500 tokens for a roughly 1280px image.
+
+**Our estimate.** [OpenSky’s chat client](../src/chat-completions.ts) removes prior screenshots between calls. Four calls totaling 20,000 uncached input tokens and 1,000 output tokens would cost $0.00175. No live Muse request or accuracy measurement. A provider switch would route desktop images through OpenRouter.
+
+## Earlier capture review
+
 2026-12-24 · Opensky 1740d9e · source inspection only. No live capture, model request or timing.
 
 **Our estimate.** Keep the headless session for offline tests. Start live trials from a thin desktop fork with one-window mode required. A separate UI around the headless defaults would require rebuilding the capture and action boundary before sending real screenshots.
