@@ -38,13 +38,13 @@ simulated with 120 ms per reading, pictures were public screenshots and clicks w
 one failed run each.
 
 **Tested here.** For that question Muse Ember often tries to highlight the setting and garbles the names of w and h ("w950", "h job").
-Opensky lets it correct this once, then ends the request with "Invalid region": 4 of 11 runs with the setting off and 4 of 11 with it
+Before the fix below, Opensky let it correct this once, then ended the request with "Invalid region": 4 of 11 runs with the setting off and 4 of 11 with it
 on. In single calls 13 of 15 were garbled, and 14 of 15 with additionalProperties: false, so closing the schema doesn't help. The
 close-up recovery covers zoom, not box.
 
 **Tested here**, 2026-12-26. "Highlight the ask before setting", single calls with Opensky's own prompt and tool. gpt-6-luna gave 11 of 11
 readable boxes. Muse Ember gave 0 of 11, and still 0 without number ranges (11) or with the names width and height (9). With every
-step field listed as required it gave 11 of 11. What it then puts in fields a step doesn't use is not checked. All Muse Ember calls
+step field listed as required it gave 11 of 11. All Muse Ember calls
 were served by Google. Meta's host was blocked by the account's data policy and Azure wasn't available, so model and host can't be told apart.
 
 **Tested here.** The detector on 121 typed-in requests, word by word. The first version started something unwanted in 5 of 40
@@ -68,9 +68,13 @@ effort set in a local copy of the test, on Linux without a display. Typed reques
 | Muse Ember 1.1 | high | 40 of 50 | 4.5 s | $0.82 |
 | Muse Ember 1.1, every step field required | high | 49 of 50 | 5.0 s | $0.90 |
 
-- The app sends no effort for Muse Ember, so OpenRouter uses its default, max. That wasn't scored here.
+- **Decision:** Muse Ember 1.1 at high is the best balance of price and quality. The app now asks for high (before, OpenRouter used
+  its default, max, which wasn't scored) and requires every step field for that model. That build passed 24 of 25, $0.81 per 1,000 tasks.
 - Seven of Muse Ember's ten failures ended the request with an error about a garbled optional field: six "Invalid region", one
-  "Invalid scroll amount". Requiring every field removed them. The app doesn't do that yet.
+  "Invalid scroll amount". Requiring every field removed them.
+- Muse Ember then puts x: 0, y: 0 on every type and press step, which would send the pointer to the corner first. `withoutFiller` in
+  [commands.ts](../src/commands.ts) keeps only the fields an action uses. The stand-in apps don't show this.
+- For every chat model, an unreadable box or line gets up to three corrections of its own, then ends the request.
 - Luna at high and Muse Ember both took "Adore milk", a misheard "Add oat milk", for whole milk. Terra didn't.
 - One or two runs each, so a task or two can go either way.
 

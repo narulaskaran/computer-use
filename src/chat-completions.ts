@@ -14,6 +14,7 @@ const {
   maxSteps,
   InvalidPlan,
   InvalidCloseUp,
+  InvalidMark,
   LocalCommands,
   oneAtATime,
   repeats,
@@ -89,7 +90,8 @@ const movesOn = ([step, key, ...more]) =>
   key?.action === "press" &&
   /^(?:tab|down|right)$/.test(key.text) &&
   !more.length;
-const maxCloseUpCorrections = 3;
+const maxCloseUpCorrections = 3,
+  maxMarkCorrections = 3;
 const unsure =
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
 const leavesTraces = ({ action }) => /click|^type$/.test(action);
@@ -127,6 +129,8 @@ class ChatCompletions {
   declare tr: ProviderCallbacks["tr"];
   declare model: string;
   options?(): object;
+  // The model has to fill in every field of every step.
+  fillsEveryField?(): boolean;
   declare cancel: ProviderCallbacks["cancel"];
   declare error: ProviderCallbacks["error"];
   declare mayStart: ProviderCallbacks["mayStart"];
@@ -284,7 +288,8 @@ class ChatCompletions {
     const past = [];
     let box, correctionRound;
     let corrected = false,
-      closeUps = 0;
+      closeUps = 0,
+      marks = 0;
     for (let i = 0; i < 20; i++) {
       // A correction keeps the original screen binding and input baseline.
       if (i !== correctionRound && !job?.quiet) this.arm();
@@ -381,13 +386,20 @@ class ChatCompletions {
         // don't use up the one correction for a plan that acts.
         if (error instanceof InvalidCloseUp) {
           if (++closeUps > maxCloseUpCorrections) throw error;
+        } else if (error instanceof InvalidMark) {
+          if (++marks > maxMarkCorrections) throw error;
         } else if (corrected) throw error;
         else corrected = true;
         // Discard even a string that looks like steps. Only a fresh
         // tool call can supply actions, within the same round limit.
         correctionRound = i + 1;
         const size = box ? "one step" : `1 to ${maxSteps} steps`;
-        const reason = error.hint ? ` ${error.message}. ${error.hint}` : "";
+        const reason =
+          marks > 1 && error instanceof InvalidMark
+            ? " The box or line can’t be read. Leave it out and answer without it."
+            : error.hint
+              ? ` ${error.message}. ${error.hint}`
+              : "";
         messages.at(-1).content.push({
           type: "text",
           text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,

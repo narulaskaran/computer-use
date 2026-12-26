@@ -2,7 +2,7 @@
 
 ## OpenRouter estimate · 2026-12-26
 
-**Developer claim.** [Muse Ember 1.1 on OpenRouter](https://openrouter.ai/meta/muse-ember-1.1) supports images and tools and lists $0.07 per million input tokens and $0.35 per million output tokens. [Meta’s image guide](https://dev.meta.ai/docs/media-understanding) estimates 1,300–1,500 tokens for a roughly 1280px image. [Meta’s OSWorld 2.1 table](https://dev.meta.ai/models/muse-ember) reports Muse Ember 1.1 at 75.7 partial / 39.1 binary versus GPT-6 Luna at 50.5 / 17.0, all at max reasoning, in Meta’s internal harness. [OpenSky’s OpenRouter client](../src/openrouter.ts) currently leaves Muse Ember on the provider’s default reasoning effort.
+**Developer claim.** [Muse Ember 1.1 on OpenRouter](https://openrouter.ai/meta/muse-ember-1.1) supports images and tools and lists $0.07 per million input tokens and $0.35 per million output tokens. [Meta’s image guide](https://dev.meta.ai/docs/media-understanding) estimates 1,300–1,500 tokens for a roughly 1280px image. [Meta’s OSWorld 2.1 table](https://dev.meta.ai/models/muse-ember) reports Muse Ember 1.1 at 75.7 partial / 39.1 binary versus GPT-6 Luna at 50.5 / 17.0, all at max reasoning, in Meta’s internal harness. [OpenSky’s OpenRouter client](../src/openrouter.ts) asks Muse Ember 1.1 for high effort (see [the comparison](realtime.md#which-model-and-how-much-effort)).
 
 **Our estimate.** [OpenSky’s chat client](../src/chat-completions.ts) removes prior screenshots between calls. Four calls totaling 20,000 uncached input tokens and 1,000 output tokens would cost $0.00175. No live Muse request or accuracy measurement. A provider switch would route desktop images through OpenRouter.
 

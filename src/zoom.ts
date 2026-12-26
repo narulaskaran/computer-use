@@ -5,6 +5,7 @@ const {
   modelTool,
   modelSteps,
   usesReference,
+  withoutFiller,
   InvalidCloseUp,
 }: typeof import("./commands") = require("./commands");
 
@@ -205,6 +206,7 @@ class View {
   }
 
   resolve(batch) {
+    if (this.#client.fillsEveryField?.()) batch = withoutFiller(batch);
     if (Array.isArray(batch) && batch.some((s) => s?.action === "zoom")) {
       if (batch.some(usesReference) || (!this.region && !this.#source))
         throw Error("Invalid region");
