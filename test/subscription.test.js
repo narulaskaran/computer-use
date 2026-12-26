@@ -108,6 +108,20 @@ test("the person's own Codex servers and instructions stay out of Opensky", asyn
   assert.equal(p.developerInstructions, "");
   bot.close();
 });
+test("ChatGPT gets a bulk selection strategy within the one-click guard", async () => {
+  const { bot } = client(Mock);
+  await bot.ready;
+  const { baseInstructions } = bot.server.messages.find(
+    (m) => m.method === "thread/start",
+  ).p;
+  bot.close();
+  assert.match(baseInstructions, /list:REPO\.OWNER\.github\.com/);
+  assert.match(
+    baseInstructions,
+    /inspect the results.*toolbar checkbox.*across pages.*Select all conversations/,
+  );
+  assert.match(baseInstructions, /before its second click/);
+});
 test("an older Codex starts without the setting it doesn't know", async () => {
   const { bot } = client(
     class extends Mock {

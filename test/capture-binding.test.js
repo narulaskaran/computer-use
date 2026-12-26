@@ -69,6 +69,17 @@ test("a second click in one plan waits for another image, and the steps before i
   const later = { ...click, x: 700 };
   for (const [first, rest] of [
     [[click], [later]],
+    // Submit a repository search together, but wait to see the results
+    // before clicking the bulk selection checkbox.
+    [
+      [
+        click,
+        { action: "press", text: "primary+a" },
+        { action: "type", text: "list:widget.example.github.com" },
+        { action: "press", text: "enter" },
+      ],
+      [later],
+    ],
     [[{ action: "open", text: "browser" }], [click, type]],
     [[{ action: "scroll", dy: 2 }, wait], [click]],
     [

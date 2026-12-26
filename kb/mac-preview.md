@@ -63,6 +63,8 @@ The plan asks for 20 runs of each task. Only five have been done.
 
 ## Decision log
 
+**Tested here**, 2026-12-26. The installed Mac 0.9.14 bundle and [capture tests](../test/capture-binding.test.js) confirm that each successive row click needs a new screenshot. The Mac logs had no timings for the reported Gmail selection. [Luna’s instructions](../src/realtime.ts) now encourage filtering before bulk selection. The Gmail flow has not been tested live.
+
 - 2026-12-25 · User asked for control of the whole computer, no approval for every action, and one key press for a continuous conversation. This replaced the one-window and approve-everything locks of the first preview.
 - 2026-12-25 · User allowed pictures of the whole display to go to Luna when a request needs them. Simple commands still never send one.
 - 2026-12-25 · User asked to replace the installed Opensky instead of keeping a second app, so permissions are granted once.
