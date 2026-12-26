@@ -125,4 +125,6 @@ These fixes pass automated tests only and still need a live run on the Mac.
 
 **Tested here**, 2026-12-26, from the repository's own Actions history. GitHub picked up 2 of 20 `macos-latest` jobs and cancelled the rest after 15 minutes, citing arm64 capacity. Windows got a runner 20 times out of 20. macOS therefore runs in [its own workflow](../.github/workflows/conformance-macos.yml) on `main`, nightly and by hand, while pull requests use Linux and Windows. Run it by hand before a release.
 
+That workflow defaults to `macos-15-intel`: in one side-by-side try the Intel job started in 5 seconds and passed, while `macos-latest` was never picked up. Apple Silicon, which the Mac app is built for, can still be chosen by hand.
+
 Both Mac jobs that did run failed the same five tests, because the runner has Firefox and Edge installed and the tests expected them to be unlisted. The Linux run now repeats those test files as a simulated Mac with those apps. A self-hosted Mac is not used, since this repository is public and a fork's pull request could run code on it.
