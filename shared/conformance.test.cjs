@@ -202,7 +202,10 @@ test("installed Mac apps open by their spoken names, and stay out of prompts", (
   assert(!code.includes('appNames.join(", ")'));
   const { local } = require(path.join(root, "app/commands"));
   for (const say of ["open Safari", "switch to Safari", "launch safari app"])
-    assert.deepEqual(local(say, "en"), { action: "open", text: "browser" });
+    assert.deepEqual(local(say, "en"), {
+      action: "open",
+      text: process.platform === "darwin" ? "safari" : "browser",
+    });
   assert.equal(local("open the pod bay doors", "en"), undefined);
 });
 test("Luna is told the size of every picture", () => {

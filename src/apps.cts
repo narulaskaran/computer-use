@@ -32,6 +32,8 @@ const spokenNames = (name: string) => {
       .replace(/\.(?:us|app|io|com)$/, "")
       .trim(),
     full.replace(/^(?:microsoft|google|adobe) /, ""),
+    // “Brave Browser” is “brave”.
+    full.replace(/ browser$/, ""),
   ];
 };
 export = (

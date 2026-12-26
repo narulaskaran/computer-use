@@ -124,6 +124,10 @@ function fixture(t, { numbers = true } = {}) {
           }),
       );
     },
+    AXUIElementSetAttributeValue(el, name, value) {
+      state.performed.push([el, name, value]);
+      return 0;
+    },
     AXUIElementCopyActionNames: (el, out) => put(out, el.actions),
     AXUIElementPerformAction(el, name) {
       state.performed.push([el, name]);
@@ -603,4 +607,68 @@ test("a Mac worker gets fresh, complete window bounds or forgets the old target"
       ["matches", [other, moved]],
     ]);
   }
+});
+
+test("macOS tells an address bar from a box in the page", (t) => {
+  const ax = fixture(t);
+  const { pid } = ax.app;
+  const inside = (...roles) => {
+    let parent = ax.win;
+    for (const AXRole of roles) parent = { pid, AXRole, AXParent: parent };
+    return parent;
+  };
+  const field = ax.add({ AXRole: "AXTextField" });
+  ax.app.AXFocusedUIElement = field;
+  for (const [parent, toolbar] of [
+    [inside("AXGroup", "AXToolbar", "AXGroup"), true],
+    [inside("AXGroup"), undefined],
+    // A page can call its own parts a toolbar.
+    [inside("AXWebArea", "AXToolbar"), undefined],
+    [inside("AXToolbar", "AXWebArea"), undefined],
+    [undefined, undefined],
+  ]) {
+    field.AXParent = parent;
+    assert.equal(ax.focus().field.toolbar, toolbar);
+  }
+  field.AXParent = inside("AXToolbar");
+  field.AXRole = "AXButton";
+  assert.equal(ax.focus().field.toolbar, undefined);
+});
+
+test("macOS raises only this app's own window on the chosen screen", (t) => {
+  const ax = fixture(t);
+  const { pid } = ax.app;
+  const window = (x, more) => ({
+    ...ax.win,
+    AXSubrole: "AXStandardWindow",
+    AXPosition: { kind: 1, pair: [x, 0] },
+    ...more,
+  });
+  const here = window(100),
+    there = window(2100);
+  ax.app.AXWindows = [there, window(100, { AXSubrole: "AXUnknown" }), here];
+  const area = { x: 0, y: 0, width: 2000, height: 1000 };
+  assert.equal(ax.raise({ pid, area }), true);
+  assert.deepEqual(
+    ax.performed.map(([el, name]) => [el === here, name]),
+    [
+      [true, "AXMain"],
+      [true, "AXRaise"],
+    ],
+  );
+  ax.performed.length = 0;
+  for (const [object, key, value] of [
+    [ax.app, "AXFrontmost", false],
+    [ax.app, "AXWindows", [there]],
+    [here, "AXMinimized", true],
+    [here, "pid", pid + 1],
+    [ax, "trusted", false],
+  ]) {
+    const old = object[key];
+    object[key] = value;
+    assert.equal(ax.raise({ pid, area }), false, key);
+    object[key] = old;
+  }
+  assert.equal(ax.raise({ pid, area, signal: { aborted: true } }), false);
+  assert.deepEqual(ax.performed, []);
 });

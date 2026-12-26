@@ -242,7 +242,12 @@ function startDesktop() {
   }: typeof import("./controls/review") = require("./controls/review");
   const { paste }: typeof import("./paste") = require("./paste");
   const {
+    browserApp,
+    site,
+  }: typeof import("./browsers") = require("./browsers");
+  const {
     createShare,
+    mostlyIn,
     WorkScreen,
   }: typeof import("./share") = require("./share");
   const { Login, LOGIN_FLAG }: typeof import("./login") = require("./login");
@@ -635,8 +640,27 @@ function startDesktop() {
       return null;
     }
   }
-  // Which check held an action back, for finding out why. Only the time, a fixed
-  // name and how many pixels differed where, never what was on the screen.
+  // On a Mac, the window that has the keyboard. Another window of the same app can
+  // be listed first, on another screen or as part of a full-screen one. An app
+  // that doesn't name its window still has one on top.
+  async function macFrame(tries = 1) {
+    const top = topFrame();
+    if (top === null) return null;
+    for (let i = 0; i < tries; i++) {
+      if (i) await delay(50);
+      const at = await guard.access.focus?.();
+      if (at?.frame) return at.frame;
+    }
+    return top;
+  }
+  // Which check held an action back, for finding out why, and which steps ran
+  // when. Only the time, fixed names, shortcuts and how many pixels differed
+  // where. Never what was said, typed or on the screen.
+  // A single letter can be part of what someone types, so it stays out.
+  const shortcutName = (text) => {
+    const name = String(text).trim().toLowerCase();
+    return /^(?:shift\+)?.$/u.test(name) ? "character" : name;
+  };
   function traceCheck(why, detail = {}) {
     try {
       const file = path.join(app.getPath("userData"), "checks.log");
@@ -659,8 +683,8 @@ function startDesktop() {
     windowFrame,
     windowAt: () => driver.windowAt?.(guard.signal).catch(() => null),
     // Without any window in view, keys can't reach one on another screen.
-    anyFrame: () => {
-      const frame = topFrame();
+    anyFrame: async () => {
+      const frame = await macFrame();
       return frame === undefined ? sharedArea() : frame;
     },
     // GNOME can't count clicks, but it tells when somebody else presses a key or
@@ -1916,7 +1940,7 @@ function startDesktop() {
       )
         return null;
     } else if (mac) {
-      frame = topFrame();
+      frame = await macFrame(3);
       if (frame === null) return null;
     } else {
       frame = await x11Frame();
@@ -1926,19 +1950,9 @@ function startDesktop() {
     if (!frame) return;
     // Compare in the window's own units, also when two screens have different
     // scales. More than half of it must be on one screen.
-    const [found] = workScreen.all().filter((display) => {
-      const rect = areaOf(display);
-      const overlap = (start, size) =>
-        Math.max(
-          0,
-          Math.min(frame[start] + frame[size], rect[start] + rect[size]) -
-            Math.max(frame[start], rect[start]),
-        );
-      return (
-        2 * overlap("x", "width") * overlap("y", "height") >
-        frame.width * frame.height
-      );
-    });
+    const [found] = workScreen
+      .all()
+      .filter((display) => mostlyIn(frame, areaOf(display)));
     return found ?? null;
   }
   // A command at the pointer is about what's under it, whatever has the keyboard.
@@ -1994,6 +2008,20 @@ function startDesktop() {
     clearOverlay();
     return true;
   }
+  // An app with windows on two screens comes forward with the one used last. Take
+  // the one on the screen in use instead, if there is one.
+  async function raiseHere(signal) {
+    if (!mac || !multiple() || !workScreen.automatic) return false;
+    const pid = frontApp()?.pid;
+    if (!pid || pid === process.pid) return false;
+    const area = sharedArea();
+    const { windows: list } = require("./controls/window-mac");
+    if (!list(pid)?.some(({ frame }) => mostlyIn(frame, area))) return false;
+    if ((await guard.access.run("raise", { pid, area })) !== true) return false;
+    await delay(100);
+    signal.throwIfAborted();
+    return (await windowDisplay(signal))?.id === shared().id;
+  }
   // An app can open on another screen, or a link can bring a window forward there.
   // Opensky did that itself, so it goes on there, unless the person did something.
   // It never opens or clicks anything again.
@@ -2020,8 +2048,14 @@ function startDesktop() {
       if (atApp && !atApp()) continue;
       const display = await windowDisplay(signal);
       signal.throwIfAborted();
-      if (display && display.id !== from)
-        return !touched() && !bar.isFocused() && workOn(display);
+      if (display && display.id !== from) {
+        if (touched() || bar.isFocused()) return false;
+        if (action === "open" && (await raiseHere(signal))) return false;
+        signal.throwIfAborted();
+        if (touched() || bar.isFocused() || !workOn(display)) return false;
+        traceCheck("other screen", { action });
+        return true;
+      }
       if (atApp) return false;
     }
     return false;
@@ -2398,6 +2432,20 @@ function startDesktop() {
     clearTimeout(pointerTimer);
     pointerTimer = setTimeout(clearOverlay, 900);
   }
+  const macApp = (name) =>
+    name === "browser"
+      ? browserApp(frontApp(), () =>
+          app.getApplicationNameForProtocol("https://"),
+        )
+      : programs[name][0];
+  // Go to a site in a new tab, on the screen in use.
+  async function openSite(url, signal) {
+    if (!mac) return shell.openExternal(url);
+    const file = macApp("browser");
+    if (multiple()) await openLocal("browser", signal);
+    signal.throwIfAborted();
+    await promisify(execFile)("/usr/bin/open", ["-a", file, url]);
+  }
   async function openProgram(name) {
     if (folders.includes(name)) {
       const error = await shell.openPath(app.getPath(name));
@@ -2412,8 +2460,9 @@ function startDesktop() {
       return openWindowsApp(name);
     const target = programs[name][mac ? 0 : 1];
     if (mac) {
-      await promisify(execFile)("/usr/bin/open", ["-a", target]);
-      return target + ".app";
+      const file = macApp(name);
+      await promisify(execFile)("/usr/bin/open", ["-a", file]);
+      return file + ".app";
     }
     if (target.endsWith(".exe")) {
       await new Promise<void>((resolve, reject) => {
@@ -2447,14 +2496,17 @@ function startDesktop() {
     for (let i = 0; expected && i < 6; i++) {
       await delay(200);
       signal.throwIfAborted();
-      if (programInFront(expected)) return;
+      if (!programInFront(expected)) continue;
+      if (multiple() && (await windowDisplay(signal))?.id !== shared().id)
+        await raiseHere(signal);
+      return;
     }
     guard.unverifiedLaunch = true;
   }
   // Whether opening this app brings back a window that's in front already. On
   // Windows, most apps open another one, and text has to wait for that.
   function alreadyThere(name) {
-    const target = programs[name]?.[mac ? 0 : 1];
+    const target = programs[name] && (mac ? macApp(name) : programs[name][1]);
     const app = target && frontApp();
     if (!app) return false;
     if (mac) return app.file === target + ".app";
@@ -2561,15 +2613,25 @@ function startDesktop() {
       if (hiding) await hiding;
       if (token !== epoch || reviewing()) throw Error("Cancelled");
       const progress = { index: 0, result: "" };
+      const from = performance.now();
+      const ended = (how) =>
+        traceCheck("steps " + how, {
+          ms: Math.round(performance.now() - from),
+          ran: progress.index,
+          of: steps.length,
+        });
       try {
-        return await execute(
+        const result = await execute(
           steps,
           localOnly,
           resolveStep,
           checkCapture,
           progress,
         );
+        ended(guard.unverified ? "unsure" : "done");
+        return result;
       } catch (error) {
+        ended(token === epoch ? "held" : "cancelled");
         // Only an AI that looks at the result can decide again.
         const ai = !localOnly && !resolveStep && checkCapture;
         const again = ai && token === epoch && !reviewing();
@@ -2830,6 +2892,11 @@ function startDesktop() {
       )
         await check();
       status(doing(s));
+      traceCheck("step", {
+        action: a,
+        ...(a === "press" && { key: shortcutName(s.text) }),
+        by: localOnly ? "built-in" : resolveStep ? "workflow" : "ai",
+      });
       // Approval may move the pointer. Preserve the original destination for
       // model clicks that omitted a position. Explicit built-in commands keep
       // their existing behavior, including the local scroll shortcut.
@@ -3561,6 +3628,7 @@ function startDesktop() {
         if (background !== true) await followScreen();
         else if (!working && idleDisplay()) await followScreen({ idle: true });
         if (token !== epoch || reviewing()) return "";
+        if (background !== true) traceCheck("looking");
         const version = displayVersion;
         // Keep the sharing indicator and Stop button visible between commands.
         if (background !== true) {
@@ -4230,6 +4298,14 @@ function startDesktop() {
           }
         }
       }
+    }
+    const url = !linux && reviewMode() !== "all" && !lesson && site(text);
+    if (url) {
+      await aside();
+      await openSite(url, signal);
+      check();
+      acted = true;
+      return tr("Done");
     }
     const router: typeof import("./router.cjs") = require("./router.cjs");
     return router.route(text, {

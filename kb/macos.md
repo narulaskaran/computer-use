@@ -117,7 +117,18 @@ Score each center against the original target rectangle. For badges, .deps/badge
 The causes were reproduced. In the first live try after that, the click on Allow arrived in a normal Brave window, but the action still stopped with "The target changed" (**reported by the user**). Which check did it is not known, since nothing was logged.
 
 - **Our estimate** of the cause: the screen after Allow was compared with the picture from before the AI started thinking. The question now uses the current screen. If the control is no longer there, the AI looks again before anybody is asked. A change after the question still stops the action.
-- `checks.log` in Opensky's data folder now names the check that held an action back and how many pixels differed where. It has no names, text or pictures.
+- `checks.log` in Opensky's data folder now names the check that held an action back and how many pixels differed where. It has no names, text or pictures. Since 2026-12-26 it also has each step's kind, shortcut and timing. Single characters are written as “character”.
+
+## Two screens and browsers · 2026-12-26
+
+The user reported trouble opening tabs and browsing, and work that moved to the Brave window on the other screen halfway through.
+
+- **Tested here**, macOS 27.3, Brave 159. `CGWindowList` order isn't keyboard order. For 41 seconds it listed one Brave window first while Accessibility named another as focused. Once in about six minutes the two were on different screens: the laptop's window came first and the monitor's had the keyboard. It also lists link status bubbles and the parts of a full-screen window as windows of their own. [main.ts](../src/main.ts) used that order to choose the screen. It now asks Accessibility first and uses the order only if an app names no window.
+- **Our estimate** of the switch halfway: `open -a` brings an app forward with the window used last, and Opensky then followed it to the other screen. It now raises the app's window on the screen in use, if there is one. Covered by [a simulated desktop](../test/windows-handover.test.js). **Tested here** with two Brave windows and scripted AI replies: “open browser” used the window on the same screen in 4 of 4 runs.
+- “Browser” was always Safari on a Mac, although Brave is the default here, and the AI was told to open it for any website. It is now the browser in front, or else the default one.
+- `checks.log` had two held actions at 00:40 on a 455×24 box, before Brave was running. **Our estimate**: Safari's address bar, redrawn by suggestions. A text field in a browser's own toolbar no longer has to look the same, as long as it's the same field in the same window and nobody clicked or typed. **Tested here**: Brave's address bar is an `AXTextField` inside an `AXToolbar`, outside any `AXWebArea`. Safari's wasn't checked.
+- **Tested here**: `CGEventSourceCounterForEventType` can take up to about half a second to count a key. Opensky's own Cmd+T was then counted during the next step and taken for the person's, so Enter after an address was skipped with “Something else may have the keyboard”. [input-guard.ts](../src/input-guard.ts) now counts its own presses when it sends them. New tab, type, Enter through the installed app in our own test windows on both screens: 4 of 8 before, 8 of 8 after.
+- Live test warnings: an API client that Opensky made earlier keeps the real `fetch`, so stubbing it afterwards doesn't stop pictures from leaving. Use a profile without keys and a local server. Closing tabs behind Brave's “Close all tabs?” question crashed Brave 159. yabai moves new windows, so check where they really are.
 
 These fixes pass automated tests only and still need a live run on the Mac.
 

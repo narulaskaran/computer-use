@@ -7,6 +7,7 @@ const {
   windowsClick,
   countPresses,
   countStrokes,
+  promptCount,
   waitForApprovalRelease,
   waitForEnterRelease,
 }: typeof import("./input-guard") = require("./input-guard");
@@ -89,18 +90,24 @@ function quartz() {
     post(place, e);
     release(e);
   };
+  const clicks = promptCount(() =>
+    [1, 3, 25].reduce((sum, type) => sum + counter(1, type), 0),
+  );
+  const strokes = promptCount(() => counter(1, 10));
+  const modifiers = ["primary", "ctrl", "shift", "alt"].map((k) => keys[k][0]);
   return {
     typing: () => idle(1, 10) < 0.032,
     pressing: () => [0, 1, 2].some((button) => held(1, button)),
     // How often a mouse button has gone down. Only the difference means something.
-    clicks: () => [1, 3, 25].reduce((sum, type) => sum + counter(1, type), 0),
+    clicks: () => clicks(),
     // The same for keys. What Opensky types isn't in here.
-    strokes: () => counter(1, 10),
+    strokes: () => strokes(),
     move: (p) => emit(mouse(null, 5, p, 0)),
     click(p, button, count) {
       const right = button === "right";
       for (let i = 1; i <= count; i++)
         for (const type of right ? [3, 4] : [1, 2]) {
+          if (type === 1 || type === 3) clicks.sending();
           const e = mouse(null, type, p, +right);
           field(e, 1, i);
           emit(e);
@@ -108,6 +115,8 @@ function quartz() {
     },
     scroll: (dy) => emit(wheel(null, 0, 1, -dy)),
     key(code, down, mask) {
+      // The system doesn't count modifiers.
+      if (down && !modifiers.includes(code)) strokes.sending();
       const e = keyboard(null, code, down);
       flags(e, mask);
       emit(e);

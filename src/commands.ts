@@ -24,13 +24,16 @@ const programs = {
   textedit: ["TextEdit", "notepad.exe"],
   notepad: ["TextEdit", "notepad.exe"],
 };
+// On a Mac, “browser” is the one in front or the default one. See browsers.ts.
+if (process.platform === "darwin")
+  Object.assign(programs, { safari: ["Safari"] });
 const appNames = [...Object.keys(programs), ...folders];
 if (process.platform === "win32")
   for (const name of windowsApps)
     if (!appNames.includes(name)) appNames.push(name);
 // Names models often use for the same programs.
 const aliases = {
-  safari: "browser",
+  safari: process.platform === "darwin" ? "safari" : "browser",
   "web browser": "browser",
   "default browser": "browser",
   "google chrome": "chrome",
@@ -68,7 +71,7 @@ const openHint =
   (process.platform === "darwin"
     ? "Use open only for listed app and folder names, or the exact name of another installed app. It cannot search. For an unlisted app that does not open,"
     : "Use open only for listed app and folder names. It cannot search. For an unlisted app,") +
-  " use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, open browser, press primary+l, type its address and press enter.";
+  " use a clearly identified icon on the current screen or explain the limitation. Never substitute a different app. For a website, use the browser in front, or open browser if none is. Press primary+t for a new tab or primary+l for this one, type the address and press enter.";
 const shortcutHint =
   "Use press for one key or chord such as down, enter, primary+l or primary+c. Modifiers (primary for Cmd or Ctrl, ctrl, alt, shift, meta) cannot be pressed alone.";
 
@@ -157,7 +160,9 @@ function spoken(input) {
   const text = withoutTrailingPunctuation(input.trim().toLowerCase())
     .trim()
     .replace(/\s+/g, " ");
-  return withoutCommandPrefix(text).replace(/,? please$/, "");
+  return withoutCommandPrefix(
+    text.replace(/^(?:okay|ok|alright),? (?=\S)/, ""),
+  ).replace(/,? please$/, "");
 }
 function cleanTranscript(input, language?) {
   const line = input.trim();

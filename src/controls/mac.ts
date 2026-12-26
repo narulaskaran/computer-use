@@ -2,6 +2,7 @@
 // contents, AXValue attributes or native pointers leave this adapter.
 const { randomUUID } = require("node:crypto");
 const { cleanName }: typeof import("./map") = require("./map");
+const { mostlyIn }: typeof import("../share") = require("../share");
 
 const roles = new Map([
   ["AXButton", "button"],
@@ -361,8 +362,28 @@ function createAdapter(lib) {
         return {
           window: remember(kept.win, win),
           frame: { ...rect },
-          field: box && { id: remember(kept.el, el), ...box },
+          field: box && {
+            id: remember(kept.el, el),
+            ...box,
+            ...(inToolbar(el) && { toolbar: true }),
+          },
         };
+      }
+      // A text field in the window's own toolbar, such as an address bar. One
+      // inside a web page never counts, whatever the page calls its parts.
+      function inToolbar(el) {
+        if (string(copy(attribute, el, key("AXRole"))) !== "AXTextField")
+          return false;
+        let found = false;
+        for (let i = 0; i < 16; i++) {
+          el = copy(attribute, el, key("AXParent"));
+          if (pid(el) !== owner || timeout(el, 0.04)) return false;
+          if (equal(el, win)) return found;
+          const role = string(copy(attribute, el, key("AXRole")));
+          if (role === "AXWebArea") return false;
+          found ||= role === "AXToolbar";
+        }
+        return false;
       }
       function hitControl(el, x, y) {
         // Some AX providers hit the caption/icon inside a control. Do not
@@ -566,7 +587,53 @@ function createAdapter(lib) {
       while (owned.length) release(owned.pop());
     }
   }
+  // Give the keyboard to this app's window on one screen, if it has one there.
+  // Only for the app in front, right after Opensky opened it. Presses nothing.
+  function raise({ pid: owner, area, signal }) {
+    const owned = [];
+    const get = (el, name) => {
+      const out = [null];
+      if (signal?.aborted || attribute(el, key(name), out) || out[0] == null)
+        return null;
+      owned.push(out[0]);
+      return out[0];
+    };
+    try {
+      if (!trusted() || owner === process.pid) return false;
+      const app = application(owner);
+      if (!app) return false;
+      owned.push(app);
+      if (timeout(app, 0.04)) return false;
+      const yes = get(app, "AXFrontmost");
+      if (!flag(yes)) return false;
+      const list = get(app, "AXWindows");
+      if (!list || type(list) !== arrayType) return false;
+      for (let i = 0; i < Math.min(count(list), 32); i++) {
+        const win = at(list, i);
+        if (pid(win) !== owner || timeout(win, 0.04)) continue;
+        if (
+          string(get(win, "AXSubrole")) !== "AXStandardWindow" ||
+          flag(get(win, "AXMinimized"))
+        )
+          continue;
+        const box = bounds(get(win, "AXPosition"), get(win, "AXSize"));
+        if (!box || !mostlyIn(box, area)) continue;
+        if (signal?.aborted) return false;
+        const set = bind(
+          "int AXUIElementSetAttributeValue(void *, void *, void *)",
+        );
+        const main = set(win, key("AXMain"), yes) === 0;
+        return perform(win, key("AXRaise")) === 0 && main;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      while (owned.length) release(owned.pop());
+    }
+  }
   return {
+    raise,
     snapshot: (options) => run(null, false, options),
     matches: (target) => run(target ?? {}, false, target ?? {}),
     press: (target) => run(target ?? {}, true, target ?? {}),

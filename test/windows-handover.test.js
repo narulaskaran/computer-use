@@ -15,7 +15,10 @@ const { windowsApps, openWindowsApp } = require("../app/windows-apps");
 // Run the real request, review and input code on a simulated Windows desktop.
 // Time only passes while Opensky waits, so every race here happens every time.
 const [ENTER, SHIFT, CTRL, A, N] = [13, 16, 17, 65, 78];
-function desktop(t, { locale = "en", gap = 8, access } = {}) {
+function desktop(
+  t,
+  { locale = "en", gap = 8, access, platform = "win32" } = {},
+) {
   const state = {
     now: 0,
     gap, // How long Windows names no window while another one takes over.
@@ -150,7 +153,12 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
         requestSingleInstanceLock: () => false,
         quit() {},
         on() {},
+        getPath: () => {
+          throw Error("Nothing is written in a test.");
+        },
+        getApplicationNameForProtocol: () => "Brave Browser",
       },
+      systemPreferences: { isTrustedAccessibilityClient: () => true },
       shell: {
         async openExternal(url) {
           state.opened.push(url);
@@ -187,6 +195,10 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     // Nothing really opens.
     "node:child_process": {
       ...require("node:child_process"),
+      execFile(file, args, done) {
+        state.opened.push([file, ...args]);
+        Promise.resolve(state.onOpen?.()).then(() => done(null, "", ""));
+      },
       spawn(file) {
         state.opened.push(file);
         const child = new EventEmitter();
@@ -232,11 +244,20 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
     },
     "./controls/front": {
       ...require("../app/controls/front"),
+      frontWindow: () => state.front && "2:" + state.front,
       frontApp: () =>
         state.front && {
+          pid: 2,
+          file: state.file,
           id: state.app ?? state.front,
           name: state.front,
         },
+    },
+    // The windows of the app in front, in the order that macOS lists them.
+    "./controls/window-mac": {
+      windows: () =>
+        (state.order ?? []).map((w) => ({ frame: state.places[w] })),
+      topApp: () => 2,
     },
     "./controls/review": {
       reviewing: () => false,
@@ -360,7 +381,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   );
   const api = boot(
     (name) => mocks[name] ?? load(name),
-    { platform: "win32", env: {}, argv: [] },
+    { platform, env: {}, argv: [], pid: 1 },
     Object.assign(state, { bar, locale }),
     (run, ms) => {
       if (ms !== 600) return;
@@ -2542,4 +2563,64 @@ test("a question waits until the person has finished the sentence", async (t) =>
     .catch(() => {});
   assert.equal(asked, undefined);
   assert.equal(desk.asked, true);
+});
+
+// Two windows of one browser on a Mac, one on each screen.
+function mac(t) {
+  const desk = automatic(t, { platform: "darwin" });
+  desk.places = {
+    monitor: { x: 100, y: 0, width: 900, height: 1000 },
+    laptop: { x: 1000, y: 0, width: 1000, height: 1000 },
+  };
+  desk.order = ["laptop", "monitor"];
+  desk.app = "com.brave.Browser";
+  desk.file = "Brave Browser.app";
+  desk.barFocused = false;
+  desk.raise = ({ area }) => {
+    const found = desk.order.find(
+      (w) =>
+        desk.places[w].x >= area.x && desk.places[w].x < area.x + area.width,
+    );
+    if (!found) return false;
+    desk.front = found;
+    return true;
+  };
+  desk.api.cancel();
+  return desk;
+}
+
+test("a Mac works on the screen with the keyboard, whichever window is listed first", async (t) => {
+  const desk = mac(t);
+  desk.front = "monitor";
+  await desk.api.place();
+  assert.equal(desk.api.shared(), 1);
+  desk.api.cancel();
+  desk.front = "laptop";
+  await desk.api.place();
+  assert.equal(desk.api.shared(), 2);
+  // An app that never names its window still has one on top.
+  desk.api.cancel();
+  desk.focused = () => null;
+  desk.order = ["monitor", "laptop"];
+  await desk.api.place();
+  assert.equal(desk.api.shared(), 1);
+});
+
+test("opening a browser with windows on both screens stays on this one", async (t) => {
+  for (const both of [true, false]) {
+    const desk = mac(t);
+    desk.front = "monitor";
+    await desk.api.place();
+    assert.equal(desk.api.shared(), 1);
+    // It comes forward with the window that was used last.
+    if (!both) desk.order = ["laptop"];
+    desk.onOpen = () => (desk.front = "laptop");
+    const result = await desk.api.bound([
+      { action: "open", text: "browser", effect: "none" },
+    ]);
+    assert.deepEqual(desk.opened, [["/usr/bin/open", "-a", "Brave Browser"]]);
+    assert.equal(desk.front, both ? "monitor" : "laptop");
+    assert.equal(desk.api.shared(), both ? 1 : 2);
+    if (!both) assert.match(result, /on another display now/);
+  }
 });

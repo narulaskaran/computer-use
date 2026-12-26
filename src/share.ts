@@ -170,4 +170,18 @@ function createShare(find) {
   };
 }
 
-export = { createShare, primarySource, WorkScreen };
+// Whether more than half of a window is in this area, in the same units.
+function mostlyIn(frame, area) {
+  const overlap = (start, size) =>
+    Math.max(
+      0,
+      Math.min(frame[start] + frame[size], area[start] + area[size]) -
+        Math.max(frame[start], area[start]),
+    );
+  return (
+    2 * overlap("x", "width") * overlap("y", "height") >
+    frame.width * frame.height
+  );
+}
+
+export = { createShare, mostlyIn, primarySource, WorkScreen };

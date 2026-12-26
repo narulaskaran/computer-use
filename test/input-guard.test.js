@@ -9,6 +9,7 @@ const {
   windowsClick,
   countPresses,
   countStrokes,
+  promptCount,
   typeWindowsText,
   waitForApprovalRelease,
   waitForEnterRelease,
@@ -370,4 +371,33 @@ test("key presses are counted, but not which ones or the modifiers", () => {
   // Mouse buttons are counted on their own.
   down.add(1);
   assert.equal(strokes(), 3);
+});
+
+test("Opensky's own press never looks like the person's while a Mac catches up", () => {
+  let total = 40,
+    time = 0;
+  const count = promptCount(
+    () => total,
+    () => time,
+  );
+  const before = count();
+  count.sending();
+  // It counts at once, and not again when the system has it.
+  assert.equal(count() - before, 1);
+  time = 450;
+  total++;
+  assert.equal(count() - before, 1);
+  // The person's own key counts, also when both arrive together.
+  total++;
+  assert.equal(count() - before, 2);
+  count.sending();
+  total += 2;
+  assert.equal(count() - before, 4);
+  // One that never arrives can't hide the person's next key for long.
+  count.sending();
+  assert.equal(count() - before, 5);
+  time += 1500;
+  assert.equal(count() - before, 4);
+  total++;
+  assert.equal(count() - before, 5);
 });

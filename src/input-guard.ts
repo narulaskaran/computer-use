@@ -222,6 +222,28 @@ async function typeWindowsText(text, driver, check, delay, target) {
   }
 }
 
+// A Mac updates its counts of clicks and keys up to half a second late. Until
+// then, Opensky's own press would look like the person's during the next step.
+// So count it when it's sent, and leave it out once the system has it too. What
+// the person does adds up as before. Without an answer in time, forget it.
+function promptCount(read, now = () => performance.now(), limit = 1500) {
+  let last: number | undefined,
+    sent: number[] = [];
+  function count() {
+    const total = read();
+    last ??= total;
+    sent.splice(0, Math.max(0, total - last));
+    last = total;
+    sent = sent.filter((at) => now() - at < limit);
+    return total + sent.length;
+  }
+  count.sending = () => {
+    count();
+    sent.push(now());
+  };
+  return count;
+}
+
 // Split text into key events for a Mac, in parts of at most 60 characters. The
 // caller checks the window before each part. Calculator and other apps without
 // a text box read only the first character of an event, so short text and
@@ -321,6 +343,7 @@ export = {
   windowsClick,
   countPresses,
   countStrokes,
+  promptCount,
   foreground,
   typeWindowsText,
   macText,
