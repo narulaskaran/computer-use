@@ -2494,7 +2494,7 @@ function startDesktop() {
       if (busy || voice || executing !== undefined) return;
       clearInterval(counting);
       counting = undefined;
-    }, 10);
+    }, 25);
     counting.unref?.();
   }
   async function act(steps, localOnly = false, checkCapture?) {

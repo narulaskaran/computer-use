@@ -122,11 +122,13 @@ function createAdapter(
       y?: number;
       press?: boolean;
     } = { self: process.pid };
-    if (reading && options?.named === true) {
-      // Keep long local walks off the keyboard helper. A separate display
-      // still requires its own point-bound one-shot lookup.
-      if (names && !options.at) return names.snapshot(signal);
-      request.named = true;
+    if (reading) {
+      // Keep UIA walks on the warm helper instead of cold-starting a CLR
+      // process per snapshot. A separate display still uses a point-bound
+      // one-shot lookup.
+      if (names && !options?.at)
+        return names.snapshot(signal, options?.named === true);
+      if (options?.named === true) request.named = true;
     }
     if (options?.at) {
       const { x, y } = options.at;
@@ -315,6 +317,7 @@ function createKeys(
       buffer: string;
       ready?: boolean;
       named?: boolean;
+      walk?: boolean;
       gone?: () => void;
     } = (helper = {
       child: openHelper(start),
@@ -335,7 +338,11 @@ function createKeys(
       current.buffer += chunk;
       const lines = current.buffer.split("\n");
       current.buffer = lines.pop();
-      const limit = current.named ? 512 * 1024 : 4096;
+      const limit = current.named
+        ? 512 * 1024
+        : current.walk
+          ? 96 * 1024
+          : 4096;
       if (
         current.buffer.length > limit ||
         lines.some((line) => line.length > limit)
@@ -373,6 +380,7 @@ function createKeys(
         return resolve(null);
       }
       current.named = request.named === true;
+      current.walk = request.walk === true;
       const id = ++count;
       // A helper that never answers is stuck, so it goes. The first answer can
       // take several seconds on a slow computer.
@@ -383,7 +391,8 @@ function createKeys(
       stuck.unref();
       // A partially read map is never usable. Stop the slow walk as soon
       // as its owner cancels so it cannot delay a subsequent request.
-      const abort = () => (request.named ? close(current) : resolve(null));
+      const abort = () =>
+        request.named || request.walk ? close(current) : resolve(null);
       current.waiting.set(id, (value) => {
         clearTimeout(stuck);
         current.waiting.delete(id);
@@ -418,9 +427,14 @@ function createKeys(
       if (!helper && !signal?.aborted) warm();
       return null;
     },
-    async snapshot(signal) {
-      const reply = await ask({ self: process.pid, named: true }, signal);
-      return signal?.aborted ? null : snapshotData(reply?.view, true);
+    async snapshot(signal, named = true) {
+      const reply = await ask(
+        named
+          ? { self: process.pid, named: true }
+          : { self: process.pid, walk: true },
+        signal,
+      );
+      return signal?.aborted ? null : snapshotData(reply?.view, named);
     },
     // Only use an already running helper. A failed probe is final.
     probe(request, signal) {

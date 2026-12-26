@@ -87,12 +87,41 @@ function createAdapter(lib) {
   const valueType = bind("unsigned long AXValueGetTypeID(void)")();
   const utf8 = 0x08000100;
 
+  const strBuf = Buffer.alloc(384);
+  const pointBuf = new Float64Array(2);
+  const extentBuf = new Float64Array(2);
+  const numBuf = new Float64Array(1);
+  const keyStrings = new Map();
+  const keyArrays = new Map();
+  function key(name) {
+    let ref = keyStrings.get(name);
+    if (!ref) {
+      ref = makeString(null, name, utf8);
+      if (!ref) throw Error("Missing AX result");
+      keyStrings.set(name, ref);
+    }
+    return ref;
+  }
+  function keyArray(names) {
+    const id = names.join();
+    let ref = keyArrays.get(id);
+    if (!ref) {
+      ref = makeArray(null, names.map(key), names.length, null);
+      if (!ref) throw Error("Missing AX result");
+      keyArrays.set(id, ref);
+    }
+    return ref;
+  }
+
   function string(ref) {
-    if (!ref || type(ref) !== stringType || length(ref) > 96) return "";
-    const buf = Buffer.alloc(384);
-    if (!getString(ref, buf, buf.length, utf8)) return "";
-    const text = buf.toString("utf8", 0, buf.indexOf(0));
-    return text.length === length(ref) ? text : "";
+    if (!ref || type(ref) !== stringType) return "";
+    const len = length(ref);
+    if (len > 96) return "";
+    strBuf.fill(0, 0, Math.min(strBuf.length, len * 4 + 1));
+    if (!getString(ref, strBuf, strBuf.length, utf8)) return "";
+    const end = strBuf.indexOf(0);
+    const text = strBuf.toString("utf8", 0, end < 0 ? strBuf.length : end);
+    return text.length === len ? text : "";
   }
   function flag(ref) {
     return ref != null && type(ref) === booleanType ? bool(ref) : null;
@@ -110,11 +139,10 @@ function createAdapter(lib) {
       get: bind("bool CFNumberGetValue(void *, long, void *)"),
     };
     if (kind !== numeric.type) return null;
-    const out = new Float64Array(1);
     // kCFNumberDoubleType. A checkbox can also be mixed.
-    if (!numeric.get(ref, 13, out) || (out[0] !== 0 && out[0] !== 1))
+    if (!numeric.get(ref, 13, numBuf) || (numBuf[0] !== 0 && numBuf[0] !== 1))
       return null;
-    return out[0] === 1;
+    return numBuf[0] === 1;
   }
   function pid(el) {
     const out = [0];
@@ -122,20 +150,23 @@ function createAdapter(lib) {
   }
   function bounds(position, size) {
     // kAXValueTypeCGPoint and kAXValueTypeCGSize both store two CGFloats.
-    const point = new Float64Array(2),
-      extent = new Float64Array(2);
     if (
       !position ||
       !size ||
       type(position) !== valueType ||
       type(size) !== valueType ||
-      !unbox(position, 1, point) ||
-      !unbox(size, 2, extent)
+      !unbox(position, 1, pointBuf) ||
+      !unbox(size, 2, extentBuf)
     )
       return null;
-    const [x, y] = point,
-      [width, height] = extent;
-    return [x, y, width, height].every(Number.isFinite) &&
+    const x = pointBuf[0],
+      y = pointBuf[1],
+      width = extentBuf[0],
+      height = extentBuf[1];
+    return Number.isFinite(x) &&
+      Number.isFinite(y) &&
+      Number.isFinite(width) &&
+      Number.isFinite(height) &&
       width > 0 &&
       height > 0
       ? { x, y, width, height }
@@ -164,6 +195,10 @@ function createAdapter(lib) {
   function dispose() {
     forget();
     drop();
+    for (const ref of keyArrays.values()) release(ref);
+    keyArrays.clear();
+    for (const ref of keyStrings.values()) release(ref);
+    keyStrings.clear();
   }
   function drop() {
     if (!saved) return;
@@ -192,8 +227,7 @@ function createAdapter(lib) {
     const fail = reading || asking ? null : false;
     const previousSnapshot = saved;
     const deadline = performance.now() + (reading ? 160 : 240);
-    const owned = [],
-      keys = new Map();
+    const owned = [];
     function check() {
       if (signal?.aborted || performance.now() >= deadline)
         throw Error("AX cancelled");
@@ -202,10 +236,6 @@ function createAdapter(lib) {
       if (!ref) throw Error("Missing AX result");
       owned.push(ref);
       return ref;
-    }
-    function key(name) {
-      if (!keys.has(name)) keys.set(name, own(makeString(null, name, utf8)));
-      return keys.get(name);
     }
     function copy(fn, el, ...args) {
       check();
@@ -227,10 +257,7 @@ function createAdapter(lib) {
       return own(out[0]);
     }
     function read(el, ...names) {
-      const id = names.join();
-      if (!keys.has(id))
-        keys.set(id, own(makeArray(null, names.map(key), names.length, null)));
-      const values = copy(multiple, el, keys.get(id), 0);
+      const values = copy(multiple, el, keyArray(names), 0);
       if (
         !values ||
         type(values) !== arrayType ||
@@ -438,11 +465,16 @@ function createAdapter(lib) {
         const action = key("AXPress");
         if (control.role === "button") {
           const list = copy(actions, el);
-          if (!list || type(list) !== arrayType || count(list) > 64)
-            return false;
+          if (!list || type(list) !== arrayType) return false;
+          const total = count(list);
+          if (total > 64) return false;
           let supported = false;
-          for (let i = 0; i < count(list); i++)
-            if (equal(at(list, i), action)) supported = true;
+          for (let i = 0; i < total; i++) {
+            if (equal(at(list, i), action)) {
+              supported = true;
+              break;
+            }
+          }
           if (!supported) return false;
         }
         const live = inspect(el);
@@ -487,9 +519,24 @@ function createAdapter(lib) {
           break;
         }
         const data = inspect(el, enqueue);
-        if (!data || items.some((item) => equal(item.el, el))) continue;
+        if (
+          !data ||
+          items.some(
+            (item) =>
+              item.control.role === data.role &&
+              item.control.x === data.x &&
+              item.control.y === data.y &&
+              item.control.width === data.width &&
+              item.control.height === data.height &&
+              equal(item.el, el),
+          )
+        )
+          continue;
         const previous =
-          current && saved.items.find((item) => equal(item.el, el));
+          current &&
+          saved.items.find(
+            (item) => item.control.role === data.role && equal(item.el, el),
+          );
         items.push({
           el,
           control: { id: previous?.control.id ?? randomUUID(), ...data },
