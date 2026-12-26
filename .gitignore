@@ -26,3 +26,7 @@ vendor/
 *.key
 coverage/
 preferences.json
+
+# Desktop JavaScript is compiled from src/.
+/app/**/*.js
+/app/**/*.cjs

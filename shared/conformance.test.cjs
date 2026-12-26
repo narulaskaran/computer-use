@@ -249,7 +249,7 @@ test("upstream updates cannot replace the fork", async () => {
 test("defaults apply once, updates stay off and one key toggles voice", () => {
   const main = read("main.js");
   const block = main.slice(
-    main.indexOf('    config = {\n      shortcut: "Control'),
+    main.search(/config = \{\s+shortcut: "Control/),
     main.indexOf('    if (process.argv.includes("--permission-status"))'),
   );
   const start = (config) =>

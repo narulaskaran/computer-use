@@ -79,7 +79,7 @@ function session(initial = {}, env = {}, disk = {}) {
   const filename = require.resolve("../app/main");
   const load = createRequire(filename);
   const boot = compileFunction(
-    readFileSync(filename, "utf8") +
+    require("../shared/desktop-fixture.cjs")(filename) +
       `\nconfigPath = file;
       config = { provider: "chatgpt", ...initial };
       setup = { owns: () => true, send() {}, ended() {}, stopTrial() {} };

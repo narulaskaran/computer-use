@@ -136,7 +136,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
     focus() {},
   };
   compileFunction(
-    fs.readFileSync(main, "utf8") +
+    require("../shared/desktop-fixture.cjs")(main) +
       `
       bar=fakeBar;
       visibility={park(){},restore(){}};

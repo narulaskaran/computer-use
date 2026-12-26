@@ -120,7 +120,7 @@ function desktop(platform, client, extra = {}, wait = async () => {}, app) {
   const load = createRequire(filename);
   // Skip native startup and replace only the display, timing and input.
   const boot = compileFunction(
-    readFileSync(filename, "utf8") +
+    require("../shared/desktop-fixture.cjs")(filename) +
       "\nlive = state.client;" +
       `\nconfig = { reviewMode: "all" };
       bar = { isDestroyed: () => false, isFocused: () => false, webContents: { send() {} } };

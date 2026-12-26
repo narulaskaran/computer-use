@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true
+  },
+  "include": [
+    "src/*.cts",
+    "src/electron.d.ts",
+    "src/controls/map.ts",
+    "src/controls/cost.ts",
+    "src/bar-bounds.ts",
+    "src/audio.ts",
+    "src/shortcuts.ts",
+    "src/*preload.ts",
+    "src/controls/review-preload.ts"
+  ]
+}

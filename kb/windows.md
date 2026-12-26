@@ -2,7 +2,7 @@
 
 The app now behaves like the [Mac app](mac-preview.md): whole computer, one key press for a
 continuous conversation, and approval only for steps that matter. Both come from the same
-[application source](../app/). It passed the [live test](#results) on Windows on 2026-12-25. The Windows
+[application source](../src/). It passed the [live test](#results) on Windows on 2026-12-25. The Windows
 sections below dated 2026-12-24 describe the earlier one-window preview, and its test scripts were removed.
 The [shared contracts](../shared/conformance.test.cjs) check routing, review and packaging.
 
@@ -103,5 +103,5 @@ other apps, physical microphone, additional DPI settings and macOS remain unveri
   If controls come back empty on Windows, check reader startup.
 - The [upstream guard](https://github.com/saadkamal/opensky/blob/1740d9ebdb0a1999cabd8ae53bee2277654dc150/app/controls/guard.js#L710-L729)
   rejects one-window clicks without a verified button center. Local name matching avoided that on the practice window,
-  and [the router](../app/router.cjs) now does it on both systems.
+  and [the router](../src/router.cts) now does it on both systems.
 - Other apps may expose custom controls without a native button action.

@@ -15,6 +15,7 @@ const root = path.resolve(__dirname, "../.deps"),
 process.chdir(src);
 const exec = (cmd, ...args) => run(cmd, args, { stdio: "inherit" });
 exec(process.execPath, "scripts/check-lockfile.js");
+exec("npm", "run", "build");
 exec(process.execPath, "scripts/whisper.js");
 exec(process.execPath, "scripts/llama.js");
 fs.mkdirSync(out, { recursive: true });

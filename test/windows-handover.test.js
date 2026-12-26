@@ -255,7 +255,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
   const filename = require.resolve("../app/main");
   const load = createRequire(filename);
   const boot = compileFunction(
-    readFileSync(filename, "utf8") +
+    require("../shared/desktop-fixture.cjs")(filename) +
       `\nconfig = { provider: "google", reviewMode: "all" };
       bar = state.bar;
       locale = state.locale;

@@ -32,11 +32,16 @@ const install = (...args) =>
     "--no-fund",
     ...args,
   );
+node("scripts/check-lockfile.js");
 const dist = "node_modules/electron/dist";
-if (!fs.existsSync(dist + "/electron.exe")) {
+if (
+  !fs.existsSync(dist + "/electron.exe") ||
+  !fs.existsSync("node_modules/typescript/bin/tsc")
+) {
   install();
   node("node_modules/electron/install.js");
 }
+node(npm, "run", "build");
 node("scripts/windows-helper.js");
 fs.mkdirSync(bundle, { recursive: true });
 const copy = (a, b) => fs.cpSync(a, b, { recursive: true });

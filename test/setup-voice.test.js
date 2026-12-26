@@ -60,7 +60,10 @@ function voiceSetup(platform = "win32") {
   };
   function load(name, tail = "") {
     const filename = require.resolve("../app/" + name);
-    const source = readFileSync(filename, "utf8");
+    const source =
+      name === "main"
+        ? require("../shared/desktop-fixture.cjs")(filename)
+        : readFileSync(filename, "utf8");
     const requireApp = createRequire(filename);
     const module = { exports: {} };
     compileFunction(source + tail, ["require", "module", "process", "state"], {

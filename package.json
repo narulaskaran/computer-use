@@ -7,26 +7,28 @@
   "author": "Saad Kamal and Opensky contributors",
   "main": "app/main.js",
   "scripts": {
-    "start": "node scripts/start.js",
-    "cli": "node bin/opensky-cli.js",
-    "test": "node --test",
+    "build": "tsc -p tsconfig.strict.json && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.strict.json && tsc --noEmit",
+    "start": "npm run build && node scripts/start.js",
+    "cli": "npm run build && node bin/opensky-cli.js",
+    "test": "npm run build && node --test",
     "pack": "npm run servers && electron-builder --dir --config.appId=app.opensky.desktop.dev --config.mac.extendInfo.CFBundleDisplayName=\"Opensky Dev\"",
     "dist": "npm run servers && electron-builder",
-    "servers": "node scripts/whisper.js && node scripts/llama.js && node scripts/windows-helper.js",
-    "servers:arm64": "node scripts/whisper.js --arm64 && node scripts/llama.js --arm64",
-    "whisper": "node scripts/whisper.js",
+    "servers": "npm run build && node scripts/whisper.js && node scripts/llama.js && node scripts/windows-helper.js",
+    "servers:arm64": "npm run build && node scripts/whisper.js --arm64 && node scripts/llama.js --arm64",
+    "whisper": "npm run build && node scripts/whisper.js",
     "test:whisper": "node scripts/check-whisper.js",
     "test:llama": "node scripts/check-llama.js",
-    "bench:desktop": "node scripts/desktop-bench.js",
-    "bench:desktop:window": "node scripts/run-window.js desktop-bench-window",
+    "bench:desktop": "npm run build && node scripts/desktop-bench.js",
+    "bench:desktop:window": "npm run build && node scripts/run-window.js desktop-bench-window",
     "bench:scroll": "node scripts/run-window.js check-scroll-pictures",
     "smoke:browser": "node scripts/run-window.js browser-smoke",
-    "smoke": "node scripts/start.js scripts/smoke.js",
-    "check": "prettier --check app scripts test design/*.html design/*.json package.json && node --test",
+    "smoke": "npm run build && node scripts/start.js scripts/smoke.js",
+    "check": "prettier --check src scripts test design/*.html design/*.json package.json tsconfig*.json && npm test",
     "design": "node scripts/design.js",
     "design:screens": "node scripts/start.js scripts/design-screens.js",
     "audit:deps": "node scripts/check-dependencies.js && npm audit --include=dev --include=optional --include=peer --audit-level=moderate && npm audit signatures",
-    "dist:linux": "electron-builder --linux AppImage --x64 --publish never --config.appImage.artifactName='Opensky-${version}-linux-x64.${ext}' && electron-builder --linux tar.gz --x64 --publish never",
+    "dist:linux": "npm run build && electron-builder --linux AppImage --x64 --publish never --config.appImage.artifactName='Opensky-${version}-linux-x64.${ext}' && electron-builder --linux tar.gz --x64 --publish never",
     "test:chatgpt": "node scripts/start.js scripts/check-chatgpt.js",
     "test:gnome": "node scripts/start.js scripts/check-gnome.js",
     "test:gemini": "node scripts/check-gemini.js",
@@ -191,10 +193,12 @@
   "devDependencies": {
     "@electron/asar": "4.3.4",
     "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "24.19.5",
     "electron": "^45.7.0",
     "electron-builder": "^26.18.0",
     "marked": "18.4.1",
-    "prettier": "^3.10.3"
+    "prettier": "^3.10.3",
+    "typescript": "5.9.3"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",
@@ -206,11 +210,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/saadkamal/opensky.git"
+    "url": "git+https://github.com/narulaskaran/computer-use.git"
   },
-  "homepage": "https://github.com/saadkamal/opensky",
+  "homepage": "https://github.com/narulaskaran/computer-use",
   "bugs": {
-    "url": "https://github.com/saadkamal/opensky/issues"
+    "url": "https://github.com/narulaskaran/computer-use/issues"
   },
   "engines": {
     "node": ">=22.13.0"

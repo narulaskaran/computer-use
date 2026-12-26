@@ -28,3 +28,7 @@ and [capture](capture.md) for the extra desktop checks and scope differences.
 **Our estimate.** Reusing desktop control saves us from reimplementing window scoping, named controls
 and revalidation. Keep headless for comparison. Revisit a separate shell if we can deliver the same checks
 through a small adapter. Consider a rewrite only if both paths block reliable input or cancellation.
+
+## TypeScript desktop build
+
+**Tested here**, 2026-12-26. From a clean export on Linux, [the build](../package.json) emitted 107 desktop scripts and the test suite passed with six platform skips. The [strict checks](../tsconfig.strict.json) cover selected modules. The [comparison](../prototype/compare.cjs) still reproduced the two simulated headless failures above. This run did not exercise native packaging.
