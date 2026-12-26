@@ -343,6 +343,7 @@ function desktop(t, { locale = "en", gap = 8, access } = {}) {
         barFocused: () => barFocused(),
         barTyped: (input) => barTyped(input),
         set busy(value) { busy = value; },
+        set reviewMode(value) { config.reviewMode = value; },
         set previous(value) { previous = value; },
         get voice() { return voice; },
       };`,
@@ -2487,4 +2488,58 @@ test("a pause reads the same in every language", async (t) => {
     assert.equal(notice.right.act, "carry");
     assert.doesNotMatch(notice.text, /target|Ask again/);
   }
+});
+
+test("only plain requests get a head start, and nothing does if every step asks", (t) => {
+  const desk = desktop(t);
+  const client = desk.api.localVoice();
+  assert(!client.mayStart("open settings"));
+  desk.api.reviewMode = "matters";
+  assert(client.mayStart("open settings"));
+  for (const text of [
+    "stop",
+    "show numbers",
+    "run workflow notes",
+    "open browser https://example.com",
+  ]) {
+    assert(!client.mayStart(text), text);
+    assert(!client.mayPrepare(text), text);
+  }
+  // Those don't need the AI.
+  for (const text of ["scroll down", "click Save", "skip this song"])
+    assert(!client.mayPrepare(text), text);
+  for (const text of [
+    "what does this warning mean",
+    "find the total and copy it to my notes",
+  ])
+    assert(client.mayPrepare(text), text);
+});
+
+test("an early step that couldn't be confirmed says so, and leaves nothing behind", async (t) => {
+  const desk = working(t);
+  const client = desk.api.localVoice();
+  await desk.api.look();
+  await desk.api.act([{ ...click, action: "double_click" }]);
+  assert.equal(client.stepped(), false);
+  assert.equal(client.stepped(), true);
+  assert.deepEqual(ends(desk), []);
+});
+
+test("a question waits until the person has finished the sentence", async (t) => {
+  const desk = desktop(t);
+  const client = desk.api.localVoice();
+  desk.front = "editor";
+  desk.barFocused = false;
+  client.talking = true;
+  desk.onAnswer = () => desk.api.stop();
+  let asked;
+  desk.later(500, () => {
+    asked = desk.asked;
+    client.talking = false;
+  });
+  await client
+    .act([{ action: "copy_region", x: 0, y: 0, w: 1000, h: 1000 }], true)
+    .catch(() => {});
+  assert.equal(asked, undefined);
+  assert.equal(desk.asked, true);
 });

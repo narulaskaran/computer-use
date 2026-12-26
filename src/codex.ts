@@ -34,6 +34,10 @@ const { Speech, noTranscript }: typeof import("./speech") = require("./speech");
 const {
   takeProviderEnvironment,
 }: typeof import("./providers") = require("./providers");
+const {
+  HeadStart,
+  sayFor,
+}: typeof import("./head-start") = require("./head-start");
 const { proxyVariables }: typeof import("./proxy") = require("./proxy");
 const { connectorPath }: typeof import("./connector") = require("./connector");
 
@@ -286,6 +290,11 @@ class Subscription {
   declare current;
   declare cancel: ProviderCallbacks["cancel"];
   declare error: ProviderCallbacks["error"];
+  declare headStart: boolean;
+  declare mayStart: ProviderCallbacks["mayStart"];
+  declare mayPrepare: ProviderCallbacks["mayPrepare"];
+  declare stepped: ProviderCallbacks["stepped"];
+  declare head?: InstanceType<typeof HeadStart>;
 
   constructor(_, callbacks, Transport = Server) {
     Object.assign(this, callbacks);
@@ -295,8 +304,12 @@ class Subscription {
     this.server.onError = (message) => this.fail(message);
     this.server.onEvent = (msg) => {
       const g = this.generation;
+      const active = this.current;
       this.receive(msg).catch((e) => {
-        if (this.generation === g) this.fail(e.message);
+        if (this.generation !== g) return;
+        // Only this step or plan ends. What the person is saying doesn't.
+        if (active?.job) active.job.failed(e);
+        else this.fail(e.message);
       });
     };
     this.speech = new Speech(
@@ -324,6 +337,7 @@ class Subscription {
         (text) => {
           // A screenshot may still have a qualifier. Only navigation and
           // numbered controls can skip the longer pause.
+          text = this.head?.remainder(text) ?? text;
           const step = this.shortcuts.peek(text, this.language);
           return (
             (!step || navigation(step)) &&
@@ -332,6 +346,7 @@ class Subscription {
         },
         { raw: true },
       );
+      if (this.headStart) this.head = new HeadStart(this, this.speech);
     }
     this.ready = this.start();
     this.ready.catch((e) => this.fail(e.message));
@@ -416,6 +431,17 @@ class Subscription {
     if (this.closed) return;
     this.speech.push(bytes);
   }
+  get talking() {
+    return !!this.head?.talking;
+  }
+  work(message, job) {
+    return this.think({ type: "text", text: message }, job.alive, job);
+  }
+  abandon() {
+    const active = this.current;
+    this.current = null;
+    if (active) this.abort(active.id);
+  }
   async ask(text, audio, pending) {
     if (this.closed) return;
     const g = this.generation;
@@ -428,6 +454,7 @@ class Subscription {
     await this.ready;
     if (this.closed || g !== this.generation) return;
     this.arm();
+    let message = text;
     if (turnController) {
       this.status("Transcribing locally…");
       text = await this.speech.transcript(
@@ -437,8 +464,18 @@ class Subscription {
       );
       if (this.closed || g !== this.generation) return;
       this.voiceTurn = null;
-      if (!text) return noTranscript(this, pending);
+      if (!text) {
+        this.head?.missed();
+        return noTranscript(this, pending);
+      }
       this.partial?.(text);
+      message = text;
+      if (this.head) {
+        const left = await this.head.settle(text);
+        if (!left || g !== this.generation) return;
+        ({ text, message } = left);
+        if (!text) return this.done(left.reply || "Done");
+      }
       const workflow = this.workflow?.(text);
       if (workflow) {
         const result = await workflow;
@@ -468,23 +505,30 @@ class Subscription {
       }
       if (this.closed || g !== this.generation) return;
       audio = null;
+      if (this.head?.adopt(text)) return;
     }
-    this.status("Looking…");
+    await this.think(
+      audio ? { type: "audio", url: audio } : { type: "text", text: message },
+      () => !this.closed && g === this.generation,
+    );
+  }
+  // Show the screen to the AI and start its turn.
+  async think(request, alive, job?) {
+    const say = sayFor(this, job);
+    say("Looking…");
     const view = new View(this);
-    const shot = await view.read(() => !this.closed && g === this.generation);
-    if (this.closed || g !== this.generation) return;
+    const shot = await view.read(alive);
+    if (!alive()) return;
     const { image: url } = shot;
     const hint = (require("./aim.cjs") as typeof import("./aim.cjs")).aim(
       url,
       shot.hint,
     );
-    this.status("Thinking…");
+    say("Thinking…");
     const input = [
       { type: "image", url },
       ...(hint ? [{ type: "text", text: hint, text_elements: [] }] : []),
-      audio
-        ? { type: "audio", url: audio }
-        : { type: "text", text, text_elements: [] },
+      request.type === "text" ? { ...request, text_elements: [] } : request,
     ];
     const { turn } = await this.server.request("turn/start", {
       threadId: this.threadId,
@@ -493,7 +537,7 @@ class Subscription {
       // Without this, Codex would use the speed in the person's own settings.
       serviceTierForTurn: this.tier ?? "default",
     });
-    if (g !== this.generation || this.closed) {
+    if (!alive()) {
       this.abort(turn.id);
       return;
     }
@@ -504,6 +548,7 @@ class Subscription {
       view,
       lastFrame: frameHash(url),
       frameChanged: false,
+      job,
     };
   }
   async receive({ id, method, params: p }) {
@@ -535,6 +580,7 @@ class Subscription {
         return;
       }
       const steps = p.arguments?.steps;
+      const say = sayFor(this, active.job);
       // Keep the turn blocked if validation fails. Another event can
       // arrive before the transport handles the rejected promise.
       active.pending = true;
@@ -565,6 +611,12 @@ class Subscription {
       }
       let result, box;
       try {
+        // Something that waits for the end of the request.
+        const wait = active.job?.gate(next.steps ?? []);
+        if (wait) {
+          await wait;
+          if (this.current !== active) return;
+        }
         box = next.box;
         result = box
           ? "Read only. No input sent."
@@ -619,10 +671,10 @@ class Subscription {
       this.server.send({ id, result: { success: true, contentItems } });
       active.frameChanged = Boolean(hash && active.lastFrame && !unchanged);
       active.lastFrame = hash;
-      this.status("Checking…");
+      say("Checking…");
     }
     if (method === "item/agentMessage/delta" && typeof p.delta === "string")
-      this.status((active.reply += p.delta));
+      sayFor(this, active.job)((active.reply += p.delta));
     if (
       method === "item/completed" &&
       p.item?.type === "agentMessage" &&
@@ -632,11 +684,18 @@ class Subscription {
     if (method === "turn/completed") {
       if (active.pending)
         throw Error("ChatGPT ended the turn during an action.");
+      // An answer waits for the end of the pause too. A failure doesn't, so
+      // the request can still start over.
+      if (active.job?.held && p.turn?.status === "completed") {
+        await active.job.held.promise;
+        if (this.current !== active) return;
+      }
       this.current = null;
       if (p.turn?.status !== "completed")
         throw Error(p.turn?.error?.message || "ChatGPT request interrupted.");
       if (active.replanned?.round === active.rounds && !active.reply.trim())
         throw active.replanned.error;
+      if (active.job?.finish) return active.job.finish(active.reply);
       this.done(active.reply || "Done");
     }
   }
@@ -649,6 +708,7 @@ class Subscription {
     this.generation++;
     this.voiceTurn?.abort();
     this.voiceTurn = null;
+    this.head?.forget();
     this.speech.reset();
     if (this.current) this.abort(this.current.id);
     this.current = null;
@@ -659,6 +719,7 @@ class Subscription {
     this.generation++;
     this.voiceTurn?.abort();
     this.voiceTurn = null;
+    this.head?.forget();
     this.speech.reset();
     this.current = null;
     this.server.close();

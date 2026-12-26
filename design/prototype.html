@@ -4313,6 +4313,21 @@
                     ),
                   )
                 : `<p class="tip">${S.live ? `${S.ai} hears you directly while Live conversation is on.` : `Speech is turned into text on ${here()}. The sound is never saved or sent.`}</p>`
+            }${
+              S.voice &&
+              (S.ai === "ChatGPT"
+                ? !S.set.away
+                : S.ai === "OpenRouter" && !S.live)
+                ? line(
+                    "Start while you’re still talking",
+                    `${S.ai} gets your words and screen before you finish`,
+                    sw(
+                      S.set.headStart,
+                      "headStart",
+                      "Start while you’re still talking",
+                    ),
+                  )
+                : ""
             }`,
           );
         },

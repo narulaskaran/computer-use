@@ -173,6 +173,22 @@ function hearing() {
     )
   );
 }
+// Finding out what was said has to happen here first.
+function headStart() {
+  return (
+    prefs.voice &&
+    ["chatgpt", "openrouter"].includes(prefs.provider) &&
+    prefs.hears === "here" &&
+    toggles(
+      tr("Start while you’re still talking"),
+      tr("{service} gets your words and screen before you finish", {
+        service: tr(serviceName(prefs.provider)),
+      }),
+      prefs.headStart,
+      attempt((on) => set("headStart", on)),
+    )
+  );
+}
 const connect = async (connection, model) => {
   const saved = await sky.invoke("connect", { connection, model });
   if (saved) applyPrefs(saved);
@@ -461,6 +477,7 @@ const pages = {
           attempt((on) => set("autoListen", on)),
         ),
       hearing(),
+      headStart(),
     ];
   },
   language() {
