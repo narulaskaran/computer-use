@@ -174,7 +174,6 @@ test("zoom is opt-in, bounded, read-only and always a separate request", async (
     [zoom, zoom],
     ...[
       { x: -1 },
-      { x: 1.5 },
       { y: "1" },
       { x: 801 },
       { y: 851 },
@@ -182,14 +181,17 @@ test("zoom is opt-in, bounded, read-only and always a separate request", async (
       { h: 501 },
       { w: null },
       { x: NaN },
-      { effect: undefined },
       { effect: "send" },
       { text: "hidden" },
     ].map((patch) => [{ ...zoom, ...patch }]),
   ]) {
-    const client = new CustomGateway("", callbacks, async () => chat(steps, 1));
+    let calls = 0;
+    const client = new CustomGateway("", callbacks, async () =>
+      chat(steps, ++calls),
+    );
     await client.ask("Find the icon");
     assert.deepEqual(log.errors.splice(0), ["Invalid region"]);
+    assert.equal(calls, 4, "Three corrections, then it stops");
   }
   assert.deepEqual([log.zooms, log.actions], [[], []]);
 });
@@ -472,4 +474,96 @@ test("a corrected plan keeps the close-up and the screen it came from", async ()
   assert.deepEqual(corrected.slice(0, -1), before);
   assert.match(corrected.at(-1).text, /Nothing ran.*one step/s);
   assert.deepEqual([log.errors, log.done], [[], ["Finished"]]);
+});
+
+test("a close-up with loose rounding or blank extra fields is still taken", async () => {
+  for (const patch of [
+    { x: 600.4, y: 249.6 },
+    { effect: undefined },
+    { text: "", dy: 0, seconds: null },
+  ]) {
+    const { callbacks } = setup();
+    const view = new View(callbacks);
+    await view.read(() => true);
+    assert.deepEqual(view.resolve([{ ...zoom, ...patch }]).box, region);
+  }
+  const { callbacks } = setup();
+  const view = new View(callbacks);
+  await view.read(() => true);
+  const edge = { ...zoom, x: 799.5, w: 200.5 };
+  assert.deepEqual(view.resolve([edge]).box, { ...region, x: 800, w: 200 });
+});
+
+test("a refused close-up is explained and leaves the other correction unused", async () => {
+  const { callbacks, log } = setup();
+  const { effect: _, ...unfinished } = click;
+  const plans = [
+    [{ ...zoom, x: 0, w: 900 }],
+    [unfinished],
+    [zoom],
+    [click, click],
+    [click],
+  ];
+  const requests = [];
+  const client = new CustomGateway("", callbacks, async (_url, init) => {
+    requests.push(JSON.parse(init.body));
+    return chat(plans[requests.length - 1], requests.length);
+  });
+  await client.ask("Check the small icon");
+  const last = (i) => requests[i].messages.at(-1).content.at(-1).text;
+  assert.match(last(1), /Nothing ran.*between 10 and 500/s);
+  assert.match(last(2), /Nothing ran.*effect/s);
+  assert.match(last(4), /Nothing ran.*This is a close-up/s);
+  assert.deepEqual(log.zooms, [{ box: region, source: full }]);
+  assert.deepEqual(log.actions, [{ frame: updated, steps: [mapped] }]);
+  assert.deepEqual([log.errors, log.done], [[], ["Finished"]]);
+});
+
+test("every picture says its own size, so positions don't come back in pixels", async () => {
+  const png = (width, height) => {
+    const data = Buffer.alloc(27);
+    data.writeUInt32BE(0x89504e47, 0);
+    data.writeUInt32BE(width, 16);
+    data.writeUInt32BE(height, 20);
+    return "data:image/png;base64," + data.toString("base64");
+  };
+  const { callbacks, log } = setup();
+  callbacks.frame = async () => png(1440, 936);
+  callbacks.zoom = async () => ({
+    image: png(684, 334),
+    frame: updated,
+    region,
+  });
+  const requests = [];
+  const client = new CustomGateway("", callbacks, async (_, init) => {
+    requests.push(JSON.parse(init.body));
+    return chat([[zoom], [click]][requests.length - 1], requests.length);
+  });
+  await client.ask("Check the small icon");
+  const said = (i) =>
+    requests[i].messages
+      .at(-1)
+      .content.filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join("\n");
+  assert.match(said(0), /1440 by 936 pixels.*never in pixels/);
+  assert.match(said(0), /Full-screen hints/);
+  assert.match(said(1), /684 by 334 pixels/);
+  assert.doesNotMatch(said(1), /1440|Full-screen hints/);
+  assert.match(said(2), /1440 by 936 pixels/);
+  assert.deepEqual(log.errors, []);
+});
+
+test("ChatGPT may correct a refused close-up too", () => {
+  const { InvalidPlan } = require("../app/commands");
+  const view = new View(setup().callbacks);
+  return view
+    .read(() => true)
+    .then(() => {
+      assert.throws(
+        () => view.resolve([{ ...zoom, w: 900 }]),
+        (error) =>
+          error instanceof InvalidPlan && /zoom alone/.test(error.hint),
+      );
+    });
 });

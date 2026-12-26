@@ -17,6 +17,7 @@ const {
   navigation,
   LocalCommands,
   InvalidPosition,
+  InvalidCloseUp,
   InvalidEffect,
   UnsupportedCommand,
   usesReference,
@@ -239,7 +240,8 @@ function correction(steps, error, { view, rounds }) {
   if (Array.isArray(steps) && steps.length > maxSteps)
     return `Send at most ${maxSteps} actions including waits, then inspect the screen before continuing.`;
   if (!view.region && error instanceof InvalidPosition) return error.hint;
-  if (error instanceof InvalidEffect) return error.hint;
+  if (error instanceof InvalidEffect || error instanceof InvalidCloseUp)
+    return error.hint;
   if (rounds === 1 && error instanceof UnsupportedCommand)
     return error.message + ". " + error.hint;
 }

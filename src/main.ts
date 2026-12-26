@@ -233,6 +233,7 @@ function startDesktop() {
   }: typeof import("./workflow-learning") = require("./workflow-learning");
   const {
     approve,
+    difference,
     patchMatches,
     leftText,
     movement,
@@ -417,6 +418,7 @@ function startDesktop() {
   });
   function problem(message) {
     const original = originals.get(message) || message;
+    if (original.startsWith("Paused · The target")) traceCheck("stopped");
     if (original === lostWindow || original === unsupported) {
       request = undefined;
       return end("note", tr(original));
@@ -633,7 +635,22 @@ function startDesktop() {
       return null;
     }
   }
+  // Which check held an action back, for finding out why. Only the time, a fixed
+  // name and how many pixels differed where, never what was on the screen.
+  function traceCheck(why, detail = {}) {
+    try {
+      const file = path.join(app.getPath("userData"), "checks.log");
+      const line = { at: new Date().toISOString(), why, ...detail };
+      if (fs.statSync(file, { throwIfNoEntry: false })?.size > 65536)
+        fs.renameSync(file, file + ".old");
+      fs.appendFileSync(file, JSON.stringify(line) + "\n", { mode: 0o600 });
+    } catch {
+      // It must never get in the way of the work.
+    }
+  }
   const guard = new Guard({
+    trace: traceCheck,
+    measure: difference,
     access: platformAccess((read) => marks.behind(read)),
     scope: windowOnly,
     scrollChanged: scrollCheck(nativeImage),
@@ -741,6 +758,7 @@ function startDesktop() {
     clicks: () => driver.clicks?.(),
     strokes: () => driver.strokes?.(),
     inFront: frontNow,
+    keyWindow: () => (mac ? frontWindow() : null),
     reviewMode,
     patchMatches: (old, now, step, area) =>
       patchMatches(
@@ -4136,6 +4154,27 @@ function startDesktop() {
       await (moved ??= ready());
       check();
     };
+    if (mac && app.isPackaged && reviewMode() !== "all" && !lesson) {
+      const gmail: typeof import("./gmail.cjs") = require("./gmail.cjs");
+      const slug = gmail.repository(text);
+      if (slug) {
+        await aside();
+        const browser = frontApp();
+        if (browser?.id === "com.brave.Browser") {
+          const result = await gmail.selectRepository(
+            path.join(process.resourcesPath, "../MacOS/gmail-selection"),
+            slug,
+            browser.pid,
+            signal,
+          );
+          check();
+          if (result) {
+            acted = true;
+            return result;
+          }
+        }
+      }
+    }
     const router: typeof import("./router.cjs") = require("./router.cjs");
     return router.route(text, {
       signal,

@@ -463,19 +463,20 @@ function createAdapter(lib) {
         if (!item || (press && item.control.role !== "button")) return false;
         const { el, control } = item;
         const action = key("AXPress");
+        // Brave can show a web page's button without a press action. It's still
+        // the same button, so everything below has to hold for it too.
+        let supported = control.role !== "button";
         if (control.role === "button") {
           const list = copy(actions, el);
           if (!list || type(list) !== arrayType) return false;
           const total = count(list);
           if (total > 64) return false;
-          let supported = false;
           for (let i = 0; i < total; i++) {
             if (equal(at(list, i), action)) {
               supported = true;
               break;
             }
           }
-          if (!supported) return false;
         }
         const live = inspect(el);
         if (
@@ -487,9 +488,12 @@ function createAdapter(lib) {
           return false;
         // Preserve identity across a fresh snapshot, but never replay an
         // activation, including when the application fails to acknowledge it.
-        if (press) saved.used = true;
         check();
-        return !press || perform(el, action) === 0;
+        if (!press) return true;
+        // Nothing was sent. The caller may use the real pointer instead.
+        if (!supported) return "pointer";
+        saved.used = true;
+        return perform(el, action) === 0;
       }
 
       let truncated = false;

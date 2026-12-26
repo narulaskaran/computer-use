@@ -262,10 +262,36 @@ test("macOS rejects stale data, other windows, overlays and unsupported actions"
     [ax.button, "AXHidden", true],
     [ax.button, "AXEnabled", false],
     [ax.button, "AXRole", "AXLink"],
-    [ax.button, "actions", []],
     [ax.button.AXPosition.pair, 0, -749],
     [ax.button.AXSize.pair, 1, 31],
     [ax, "overlay", { ...ax.button }],
+  ]) {
+    const old = obj[key];
+    obj[key] = value;
+    assert.equal(ax.matches(request), false, key);
+    assert.equal(ax.press(request), false, key);
+    obj[key] = old;
+  }
+  assert.deepEqual(ax.performed, []);
+});
+
+test("a Mac button without a press action is confirmed but left to the pointer", (t) => {
+  const ax = fixture(t);
+  const request = target(ax);
+  for (const actions of [[], ["AXShowMenu", "AXScrollToVisible"]]) {
+    ax.button.actions = actions;
+    assert.equal(ax.matches(request), true);
+    assert.equal(ax.press(request), "pointer");
+    // Nothing was sent, so the last check before the click can still pass.
+    assert.equal(ax.matches(request), true);
+  }
+  for (const [obj, key, value] of [
+    [ax.button, "AXTitle", "Send"],
+    [ax.button, "AXEnabled", false],
+    [ax.app, "AXFocusedWindow", { ...ax.win }],
+    [ax, "overlay", { ...ax.button }],
+    // The system couldn't say.
+    [ax.button, "actions", null],
   ]) {
     const old = obj[key];
     obj[key] = value;

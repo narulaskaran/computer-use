@@ -106,3 +106,17 @@ Score each center against the original target rectangle. For badges, .deps/badge
 ## Where Luna clicks · 2026-12-25
 
 **Tested here**, 2026-12-25. GPT-6 Luna through Codex, ten targets, one trial each: seven on Opensky screenshots from upstream scripts/pointing.js and three on our own test page. Told only to give a position, it hit 3/10, often about 100 pixels off, and reported success anyway. Told the image size and to answer in thousandths, 10/10. Told the size and to answer in pixels, 8/10. [aim.cts](../src/aim.cts) now adds the size to each picture. Ten targets on simple pictures do not establish accuracy on dense apps.
+
+## Allow didn't finish the action · 2026-12-26
+
+**Tested here**, 2026-12-26, on the Mac with a disposable page in Brave. Two separate causes.
+
+- Over full-screen Brave, the approval window got no mouse events, so Allow timed out. It was the only Opensky window that wasn't a macOS panel. [review.ts](../src/controls/review.ts) now makes it one.
+- Brave exposed the page's Delete button without `AXPress`. [mac.ts](../src/controls/mac.ts) reported that as a failed press, though nothing was sent. It now says so, and [guard.ts](../src/controls/guard.ts) sends one pointer click after checking the window, the button, the picture and that nobody clicked or typed.
+
+The causes were reproduced. In the first live try after that, the click on Allow arrived in a normal Brave window, but the action still stopped with "The target changed" (**reported by the user**). Which check did it is not known, since nothing was logged.
+
+- **Our estimate** of the cause: the screen after Allow was compared with the picture from before the AI started thinking. The question now uses the current screen. If the control is no longer there, the AI looks again before anybody is asked. A change after the question still stops the action.
+- `checks.log` in Opensky's data folder now names the check that held an action back and how many pixels differed where. It has no names, text or pictures.
+
+These fixes pass automated tests only and still need a live run on the Mac.
