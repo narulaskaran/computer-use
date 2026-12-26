@@ -248,6 +248,7 @@ test("only opted-in, bound clients advertise refs and cropped views reject them"
 
 test("a missing control, denial, Stop or stale screen cannot dispatch input", async () => {
   let guard,
+    moved = false,
     still = true;
   for (const options of [
     { matches: () => false },
@@ -272,7 +273,14 @@ test("a missing control, denial, Stop or stale screen cannot dispatch input", as
         return true;
       },
     },
-    { read: () => "changed" },
+    {
+      // Only what changed since the question counts against the answer.
+      approve: () => {
+        moved = true;
+        return true;
+      },
+      read: () => (moved ? "changed" : frame),
+    },
   ]) {
     const fixture = setup(options);
     guard = fixture.guard;

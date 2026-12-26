@@ -31,6 +31,7 @@ function setup({
   press = () => true,
   matches = () => true,
   reviewMode,
+  moves = false,
 } = {}) {
   const events = [];
   const guard = new Guard({
@@ -59,6 +60,9 @@ function setup({
     delay: noop,
     reviewMode,
   });
+  // `screen` has the pictures from after a question. Only a test with `moves`
+  // says what the page did before it.
+  if (!moves) guard.asShown = async (_step, _item, frame) => frame;
   return { guard, events };
 }
 
@@ -521,6 +525,74 @@ test("an allowed Mac button without a press action gets one checked pointer clic
   const gone = await start({ matches: () => false });
   await assert.rejects(gone.result.confirm(), /target changed/);
   await assert.rejects(start({ allow: false }), /Action cancelled/);
+});
+
+test("a question is about the screen as it is now, not as the AI saw it", async () => {
+  const reviewed = { reviewMode: () => "all", moves: true };
+  const seen = [];
+  const allow = ({ frame }) => seen.push(frame);
+  // The page moved on while the AI was thinking. The button is still there.
+  const { guard, events } = setup({
+    ...reviewed,
+    allow,
+    screen: ["later", "later", "later"],
+  });
+  await guard.observe("before");
+  const result = await guard.before(click, noop);
+  assert.equal(result.pressed, true);
+  assert.deepEqual(seen.splice(0), ["later"]);
+  assert.deepEqual(events, ["matches", "ask", "press"]);
+
+  // Something that changes after the question still stops it.
+  const changed = setup({
+    ...reviewed,
+    allow,
+    screen: ["later", "later", ...Array(9).fill("other")],
+  });
+  await changed.guard.observe("before");
+  await assert.rejects(changed.guard.before(click, noop), /target changed/);
+  assert.deepEqual(seen.splice(0), ["later"]);
+  assert.deepEqual(changed.events, ["matches", "ask"]);
+
+  // Another button, or none that the app names: the AI looks again and nobody
+  // is asked.
+  for (const options of [
+    { matches: () => false },
+    { snapshot: () => view() },
+  ]) {
+    const gone = setup({
+      ...reviewed,
+      ...options,
+      allow,
+      screen: ["later", "later"],
+    });
+    await gone.guard.observe("before");
+    await assert.rejects(
+      gone.guard.before(click, noop),
+      (error) => !!error.redrawn,
+    );
+    assert.deepEqual(seen, []);
+    assert(!gone.events.includes("ask"));
+  }
+});
+
+test("a held back action names the check, and nothing from the screen", async () => {
+  const lines = [];
+  const { guard } = setup({ snapshot: () => view({ ...button, name: "Pay" }) });
+  const { access, bounds } = guard;
+  const traced = new Guard({
+    access,
+    bounds,
+    read: async () => "secret",
+    patchMatches: () => true,
+    approve: async () => true,
+    delay: noop,
+    trace: (why, detail) => lines.push([why, detail]),
+  });
+  await traced.observe("before");
+  traced.front = () => ({ id: Math.random() });
+  await assert.rejects(traced.before(click, noop), /target changed/);
+  assert.deepEqual(lines, [["app after question", undefined]]);
 });
 
 test("a background button cannot borrow the pointer when it lacks InvokePattern", async () => {

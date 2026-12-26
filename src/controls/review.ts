@@ -120,6 +120,32 @@ function patchMatches(old, current, step, area, win?) {
       return false;
   return true;
 }
+// How much differs in that place and where, in pixels from its corner. Only for
+// finding out why a check failed.
+function difference(old, current, step, area?) {
+  const { crop: a } = region(old, step, null, area),
+    { crop: b } = region(current, step, null, area);
+  const { width, height } = a.getSize();
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  if (first.length !== second.length) return { size: "changed" };
+  let pixels = 0,
+    left = width,
+    top = height,
+    right = 0,
+    bottom = 0;
+  for (let i = 0; i < first.length; i += 4) {
+    if (!differs(first, second, i)) continue;
+    const x = (i / 4) % width,
+      y = Math.floor(i / 4 / width);
+    pixels++;
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { pixels, width, height, changed: [left, top, right, bottom] };
+}
 const apart = (a, b, i) =>
   Math.abs(a[i] - b[i]) +
   Math.abs(a[i + 1] - b[i + 1]) +
@@ -483,6 +509,7 @@ function approve(
 export = {
   approve,
   patchMatches,
+  difference,
   leftText,
   movement,
   reviewing: () => !!pending,

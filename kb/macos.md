@@ -114,4 +114,9 @@ Score each center against the original target rectangle. For badges, .deps/badge
 - Over full-screen Brave, the approval window got no mouse events, so Allow timed out. It was the only Opensky window that wasn't a macOS panel. [review.ts](../src/controls/review.ts) now makes it one.
 - Brave exposed the page's Delete button without `AXPress`. [mac.ts](../src/controls/mac.ts) reported that as a failed press, though nothing was sent. It now says so, and [guard.ts](../src/controls/guard.ts) sends one pointer click after checking the window, the button, the picture and that nobody clicked or typed.
 
-The causes were reproduced. The fixes pass automated tests only and still need a live run on the Mac.
+The causes were reproduced. In the first live try after that, the click on Allow arrived in a normal Brave window, but the action still stopped with "The target changed" (**reported by the user**). Which check did it is not known, since nothing was logged.
+
+- **Our estimate** of the cause: the screen after Allow was compared with the picture from before the AI started thinking. The question now uses the current screen. If the control is no longer there, the AI looks again before anybody is asked. A change after the question still stops the action.
+- `checks.log` in Opensky's data folder now names the check that held an action back and how many pixels differed where. It has no names, text or pictures.
+
+These fixes pass automated tests only and still need a live run on the Mac.

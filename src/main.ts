@@ -233,6 +233,7 @@ function startDesktop() {
   }: typeof import("./workflow-learning") = require("./workflow-learning");
   const {
     approve,
+    difference,
     patchMatches,
     leftText,
     movement,
@@ -417,6 +418,7 @@ function startDesktop() {
   });
   function problem(message) {
     const original = originals.get(message) || message;
+    if (original.startsWith("Paused · The target")) traceCheck("stopped");
     if (original === lostWindow || original === unsupported) {
       request = undefined;
       return end("note", tr(original));
@@ -633,7 +635,22 @@ function startDesktop() {
       return null;
     }
   }
+  // Which check held an action back, for finding out why. Only the time, a fixed
+  // name and how many pixels differed where, never what was on the screen.
+  function traceCheck(why, detail = {}) {
+    try {
+      const file = path.join(app.getPath("userData"), "checks.log");
+      const line = { at: new Date().toISOString(), why, ...detail };
+      if (fs.statSync(file, { throwIfNoEntry: false })?.size > 65536)
+        fs.renameSync(file, file + ".old");
+      fs.appendFileSync(file, JSON.stringify(line) + "\n", { mode: 0o600 });
+    } catch {
+      // It must never get in the way of the work.
+    }
+  }
   const guard = new Guard({
+    trace: traceCheck,
+    measure: difference,
     access: platformAccess((read) => marks.behind(read)),
     scope: windowOnly,
     scrollChanged: scrollCheck(nativeImage),
