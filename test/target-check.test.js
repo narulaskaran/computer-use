@@ -2041,3 +2041,49 @@ test("no name or text of the control is kept", async () => {
   const seen = await desk.guard.observation.focus;
   assert.doesNotMatch(JSON.stringify(seen), /secret/);
 });
+
+// Suggestions and icons change an address bar while the AI is thinking.
+test("an address bar that redraws itself still gets the keys", async () => {
+  const start = async (options = {}, field = { ...address, toolbar: true }) => {
+    const desk = desktop({
+      focus: { window: "browser", frame: places.browser, field },
+      ...options,
+    });
+    desk.app = "com.brave.Browser";
+    await desk.look();
+    desk.draw("words", 20);
+    return desk;
+  };
+  for (const step of [type, enter]) {
+    await (await start()).guard.before(step, fine);
+    // A box inside the page can belong to another chat now.
+    const page = await start({}, address);
+    await assert.rejects(page.guard.before(step, fine), changed);
+    // So can the search field of another app.
+    const mail = await start();
+    mail.app = "com.apple.mail";
+    await assert.rejects(mail.guard.before(step, fine), changed);
+    // Anything the person did still counts, and so does another box or window.
+    for (const change of [
+      (desk) => desk.clicks++,
+      (desk) => desk.strokes++,
+      (desk) => (desk.clicks = null),
+      (desk) => (desk.focus.field.id = "other"),
+      (desk) => (desk.focus.field.y += 40),
+      (desk) => (desk.focus.window = "other"),
+    ]) {
+      const desk = await start();
+      change(desk);
+      await assert.rejects(desk.guard.before(step, fine), changed);
+    }
+  }
+  // Someone allowed exactly what they saw.
+  const asked = await start({
+    time: { review: true },
+    approve(desk) {
+      desk.draw("words", 90);
+      return true;
+    },
+  });
+  await assert.rejects(asked.guard.before(enter, fine), changed);
+});

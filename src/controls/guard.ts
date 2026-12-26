@@ -15,6 +15,7 @@ const {
   unsupported,
 }: typeof import("../window-only") = require("../window-only");
 const { cost, needsHand }: typeof import("./cost") = require("./cost");
+const { isBrowser }: typeof import("../browsers") = require("../browsers");
 
 const uncertain =
   "No visible change. Inspect the next image. Do not repeat this input or assume it worked.";
@@ -162,7 +163,11 @@ function keyArea(seen, now, touched = false) {
       !tiny(area) &&
       (!area || area.w * area.h <= (frame.w * frame.h) / 2)
     )
-      return { ...area, field: true };
+      return {
+        ...area,
+        field: true,
+        ...(seen.field.toolbar && now.field.toolbar && { toolbar: true }),
+      };
   }
   if (!seen.frame || !now.frame) return null;
   return still(seen.frame, now.frame) && overlap(seen.frame, everything);
@@ -544,7 +549,11 @@ class Guard {
       source,
       ...hands,
       frame: place(at.frame, screen),
-      field: field && { id: field.id, ...place(field, screen) },
+      field: field && {
+        id: field.id,
+        ...place(field, screen),
+        ...(field.toolbar && { toolbar: true }),
+      },
     };
   }
   // The same, for a picture that was just taken.
@@ -1000,6 +1009,9 @@ class Guard {
       }
       const same =
         this.patchMatches(frame, now, step, area) ||
+        // An address bar redraws itself with suggestions and icons. It's still
+        // the same box in the same window, and nobody clicked or typed.
+        (!allowed && area && area.toolbar && isBrowser(this.front()?.id)) ||
         (await this.lively(before, step, now, area));
       if (same) break;
       if (same === null) looks = 1;
@@ -1008,6 +1020,9 @@ class Guard {
         if (!(await this.watchPlace(before, step, area))) {
           trace(allowed ? "picture after question" : "picture before action", {
             ...this.measure(frame, now, step, area),
+            action: step.action,
+            box: !!area?.field,
+            toolbar: !!area?.toolbar,
           });
           redrawn(step, area, !!before.place?.movement);
         }
@@ -1699,6 +1714,12 @@ class Guard {
         waiting ||
         (step.action === "type" && elsewhereNow(this.aimed, at)));
     this.lost = lost;
+    if (lost)
+      trace("keyboard moved after step", {
+        action: step.action,
+        by: clicked ? "input" : waiting ? "app" : "focus",
+        window: !sameWindow(this.aimed ?? at ?? {}, at ?? {}),
+      });
     // The keys that were meant to follow are still missing.
     this.unfinished = lost && clicked;
     // They pressed a key right after the click, and stayed in that window.

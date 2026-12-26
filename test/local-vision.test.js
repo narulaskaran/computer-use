@@ -322,7 +322,13 @@ test("LocalVision gives the model one retry when Opensky rejects its steps", asy
   assert.deepEqual(errors, []);
   assert.deepEqual(done, ["Opened"]);
   assert.deepEqual(acted, [
-    [{ action: "open", effect: "none", text: "browser" }],
+    [
+      {
+        action: "open",
+        effect: "none",
+        text: process.platform === "darwin" ? "safari" : "browser",
+      },
+    ],
   ]);
   assert.match(
     prompts[1],

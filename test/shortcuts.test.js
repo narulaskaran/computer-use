@@ -7,6 +7,8 @@ const {
   validate,
 } = require("../app/commands");
 const { chord } = require("../app/linux");
+// On a Mac, Safari is an app of its own and “browser” is the one in use.
+const safari = process.platform === "darwin" ? "safari" : "browser";
 const LocalVision = require("../app/local-vision");
 const { Vercel } = require("../app/vercel");
 const { endpoint } = require("../app/local-services");
@@ -25,7 +27,7 @@ test("allow only named folders and apps, including polite spoken requests", () =
       "downloads",
     ],
     ["open videos", "videos"],
-    ["Open Safari", "browser"],
+    ["Open Safari", safari],
     ["open Google Chrome", "chrome"],
     ["Open up Finder.", "files"],
     ["open the calculator app", "calculator"],
@@ -507,11 +509,35 @@ for (const Client of [LocalVision, Vercel])
     },
   );
 
+test("everyday tab, window and page phrases run without an AI", () => {
+  for (const [input, text] of [
+    ["Open another tab", "primary+t"],
+    ["Create a new tab.", "primary+t"],
+    ["Okay, open a new tab", "primary+t"],
+    ["Close this tab", "primary+w"],
+    ["Open a new window", "primary+n"],
+    ["Refresh the page", "primary+r"],
+    ["Go to the address bar", "primary+l"],
+  ])
+    assert.deepEqual(local(input, "en"), { action: "press", text }, input);
+  // These could mean something else in another app, or are only half of it.
+  for (const input of [
+    "refresh",
+    "reload",
+    "okay",
+    "close this",
+    "don't close this tab",
+    "close all tabs",
+    "close this tab and open Gmail",
+  ])
+    assert.equal(local(input, "en"), undefined, input);
+});
+
 test("open accepts listed programs in any case and common aliases", () => {
   for (const [text, name] of [
     ["Chrome", "chrome"],
     [" Google Chrome.app ", "chrome"],
-    ["Safari", "browser"],
+    ["Safari", safari],
     ["Web Browser", "browser"],
     ["Finder", "files"],
     ["System Settings", "settings"],

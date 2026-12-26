@@ -105,9 +105,9 @@ Check the steps below the bar. You can edit the whole command before you save it
 
 | Type | Result |
 | --- | --- |
-| `open browser` · `open chrome` · `open files` | Launch the configured browser, Chrome or the file manager. On Windows, Opensky checks Chrome’s standard system and per-user install folders. On Linux, `open chrome` starts Google Chrome, or Chromium if Chrome isn’t installed. |
+| `open browser` · `open chrome` · `open files` | Launch the browser, Chrome or the file manager. On a Mac, “browser” is the one in front, or else your default browser. On Windows, Opensky checks Chrome’s standard system and per-user install folders. On Linux, `open chrome` starts Google Chrome, or Chromium if Chrome isn’t installed. |
 | `open calculator` · `open calendar` · `open notes` · `open discord` | Open the corresponding app if installed. See the [Mac and Windows list](../app/commands.js) or [Linux list](../app/linux.js). |
-| `open safari` · `open finder` · `open up the calculator app` | Common names such as Safari, Finder, File Explorer, Google Chrome and System Settings map to the entries above. `open up` and a trailing `app` are optional. |
+| `open safari` · `open finder` · `open up the calculator app` | Common names such as Finder, File Explorer, Google Chrome and System Settings map to the entries above. Safari opens Safari on a Mac, and your browser elsewhere. `open up` and a trailing `app` are optional. |
 | `open edge` · `open word` · `open excel` · `open vs code` | On Windows, Opensky looks in the standard install folders for Edge, Office 16 or Microsoft 365, and VS Code. |
 | `open whatsapp` · `open teams` | On Windows, Opensky opens the packaged version registered for your account. |
 | `open downloads` · `open my pictures folder` | Open a standard folder in the system file manager. Desktop, Documents and Videos also work. The command accepts only these five folder names. |
@@ -130,7 +130,9 @@ Check the steps below the bar. You can edit the whole command before you save it
 
 | Type | What happens |
 | --- | --- |
-| `new tab` · `reopen closed tab` | Open a tab or restore the most recently closed one. |
+| `new tab` · `open another tab` · `reopen closed tab` | Open a tab or restore the most recently closed one. |
+| `close this tab` · `open a new window` · `refresh the page` | Send the usual shortcut to the app in front. In an app without tabs, closing a tab closes its window. |
+| `go to youtube.com` · `open Gmail` | On Mac and Windows, open a plain address or a well-known site in your browser. |
 | `next tab` · `previous tab` · `switch to tab 3` · `last tab` | Change tabs. Numbers 1–8 select a position. Most browsers use 9 for the last tab. |
 | `go back` · `go forward` | Use the browser history. |
 | `address bar` · `find on page` | Focus the location field or search within the page. |

@@ -12,7 +12,10 @@ function macAdapter(behindMarks = (read) => read()) {
     old.once("exit", () => clearTimeout(timeout));
   }
   function invoke(method, { signal, check, ...target }) {
-    if (signal.aborted || (!worker && !["snapshot", "focus"].includes(method)))
+    if (
+      signal.aborted ||
+      (!worker && !["snapshot", "focus", "raise"].includes(method))
+    )
       return null;
     if (!worker) {
       worker = new Worker(require.resolve("./worker"), {
@@ -72,6 +75,7 @@ function macAdapter(behindMarks = (read) => read()) {
     matches: (options) => hit("matches", options),
     press: (options) => hit("press", options),
     focus: (options) => invoke("focus", options),
+    raise: (options) => invoke("raise", options),
   };
 }
 
