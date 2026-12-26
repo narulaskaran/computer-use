@@ -1,7 +1,8 @@
 name: macOS conformance
-# GitHub often has no free macOS runner and cancels the job after 15 minutes.
+# GitHub often has no free arm64 (macos-latest) runner and cancels the job after
+# 15 minutes, so use Intel by default.
 # Run this by hand before a release or for a Mac-specific change:
-#   gh workflow run conformance-macos.yml --ref <branch> [-f runner=macos-15-intel]
+#   gh workflow run conformance-macos.yml --ref <branch> [-f runner=macos-latest]
 on:
   push:
     branches: [main]
@@ -12,16 +13,16 @@ on:
       runner:
         description: Runner label
         type: choice
-        options: [macos-latest, macos-15-intel]
-        default: macos-latest
+        options: [macos-15-intel, macos-latest]
+        default: macos-15-intel
 permissions:
   contents: read
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-15-intel' }}
   cancel-in-progress: true
 jobs:
   contracts:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     steps:
       - uses: actions/checkout@v4
         with:
