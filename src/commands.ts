@@ -392,6 +392,9 @@ class InvalidPosition extends InvalidPlan {
   }
 }
 class InvalidStepCount extends InvalidPlan {}
+// A close-up only reads the screen, so asking for it wrongly is always safe to
+// correct. So is a step on a close-up that was refused before it ran.
+class InvalidCloseUp extends InvalidPlan {}
 class InvalidEffect extends InvalidPlan {
   constructor(message) {
     super(
@@ -573,6 +576,7 @@ export = {
   InvalidPlan,
   InvalidPosition,
   InvalidStepCount,
+  InvalidCloseUp,
   InvalidEffect,
   UnsupportedCommand,
   oneAtATime,

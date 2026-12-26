@@ -15,7 +15,9 @@ It works in whichever window is in front. It asks first only when a step would p
 | Open Obsidian, scroll down, new tab, press Escape, type hello | Runs at once | Nothing |
 | Click Save, open the Pricing link | Clicks the one control with that name | Nothing |
 | Go on to the next step, skip this song | Jev picks a control or a built-in move | The words and up to 40 control names, to OpenRouter and TypeSafe |
-| Anything else: questions, several steps, unclear names | Luna looks and acts | The words and pictures of the display in use, to OpenAI through the ChatGPT sign-in |
+| Anything else: questions, several steps, unclear names | The chosen vision model looks and acts | The words and pictures of the display in use. ChatGPT sends them to OpenAI. OpenRouter sends them to OpenRouter and the chosen model host. |
+
+**Tested here**, 2026-12-26. The installed Mac preferences already used OpenRouter `meta/muse-ember-1.1`, with the saved OpenRouter key present. Jev reads that same key. Speech stays local (`localVoice` true). No live Muse click test in this check.
 
 Speech becomes text on this Mac. Names that look like secrets, email addresses or codes are left out of the list for Jev.
 
@@ -70,7 +72,8 @@ The plan asks for 20 runs of each task. Only five have been done.
 - 2026-12-25 · User asked to replace the installed Opensky instead of keeping a second app, so permissions are granted once.
 - 2026-12-25 · Upstream's voice, planner and review stay in charge. We patch only where they ask for a local answer, so its tests keep guarding our build.
 - 2026-12-25 · Kept the 1.2 second pause before a request runs. At 0.9 seconds, 12 upstream tests failed because a thinking pause cut sentences in half.
+- 2026-12-26 · User asked to reuse the OpenRouter key already saved for Jev. The installed Mac app was already on OpenRouter Muse Ember 1.1 with that key.
 
 ## Open questions
 
-Noisy rooms and long sessions with a physical microphone, several displays, and speed. Luna's aim on dense pages in real apps is untested, so watch it on long tasks.
+Noisy rooms and long sessions with a physical microphone, several displays, and speed. Muse Ember’s aim on dense pages in real apps is untested, so watch it on long tasks.

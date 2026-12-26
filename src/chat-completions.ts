@@ -13,11 +13,13 @@ const {
   validate,
   maxSteps,
   InvalidPlan,
+  InvalidCloseUp,
   LocalCommands,
   oneAtATime,
   repeats,
 }: typeof import("./commands") = require("./commands");
 const { View, desktopTool }: typeof import("./zoom") = require("./zoom");
+const { aim }: typeof import("./aim.cjs") = require("./aim.cjs");
 
 // This check only adds a hint to the displayed answer. Some gateways leave
 // a closing tool tag and an extra brace after the JSON. Never dispatch it.
@@ -83,6 +85,7 @@ const movesOn = ([step, key, ...more]) =>
   key?.action === "press" &&
   /^(?:tab|down|right)$/.test(key.text) &&
   !more.length;
+const maxCloseUpCorrections = 3;
 const unsure =
   "Opensky did the first part, but can’t tell if it’s finished. Check the screen, then ask for the next step.";
 const leavesTraces = ({ action }) => /click|^type$/.test(action);
@@ -208,6 +211,8 @@ class ChatCompletions {
       const view = new View(this);
       const past = [];
       let box, correctionRound;
+      let corrected = false,
+        closeUps = 0;
       for (let i = 0; i < 20; i++) {
         // A correction keeps the original screen binding and input baseline.
         if (i !== correctionRound) this.arm();
@@ -215,7 +220,8 @@ class ChatCompletions {
           this.status("Looking…");
           const shot = await view.read(() => !turn.signal.aborted, box);
           if (turn.signal.aborted) return;
-          const { image: url, hint, prompt: mode } = shot;
+          const { image: url, prompt: mode } = shot;
+          const hint = aim(url, shot.hint);
           const content = [
             i
               ? {
@@ -301,8 +307,13 @@ class ChatCompletions {
         try {
           next = view.resolve(parsed?.steps);
         } catch (error) {
-          if (correctionRound !== undefined || !(error instanceof InvalidPlan))
-            throw error;
+          if (!(error instanceof InvalidPlan)) throw error;
+          // Close-ups go wrong more often and never send input, so they
+          // don't use up the one correction for a plan that acts.
+          if (error instanceof InvalidCloseUp) {
+            if (++closeUps > maxCloseUpCorrections) throw error;
+          } else if (corrected) throw error;
+          else corrected = true;
           // Discard even a string that looks like steps. Only a fresh
           // tool call can supply actions, within the same round limit.
           correctionRound = i + 1;

@@ -4,12 +4,20 @@ const {
   validate,
   modelTool,
   modelSteps,
+  usesReference,
+  InvalidCloseUp,
 }: typeof import("./commands") = require("./commands");
 
 const zoomInstructions =
   ' If a small target is unclear, inspect it first. Use zoom alone in steps, for example [{"action":"zoom","x":400,"y":300,"w":200,"h":150,"effect":"none"}]. Give the top left and size as whole numbers on the 0–1000 full screen. Keep w and h between 10 and 500 and the rectangle inside the screen. This only reads the screen. At most three close-ups per request.';
 const detailPrompt =
   "Close-up only. Use 0 to 1000 across this image, starting at its top left. Ignore earlier coordinates. Answer, give ONE action at a point in this image, or wait to return to the full screen. Never guess.";
+const detailHint =
+  "This is a close-up. Give one move, click, double_click, right_click, label, box or line inside it, or wait alone to return to the full screen.";
+const regionHint =
+  "Use zoom alone, with x, y, w and h as whole numbers from 0 to 1000. Keep w and h between 10 and 500 and the rectangle inside the screen.";
+const spentHint =
+  "No more close-ups in this request. Act on the full screen, or ask the user.";
 const fullPrompt = "Full screen again. Use full-screen coordinates.";
 const outdatedPrompt =
   "That part of the screen changed in the meantime, so there is no close-up. This is the full screen now. Decide again from it without the same close-up. Use full-screen coordinates.";
@@ -29,6 +37,25 @@ function validRegion(region) {
     x + w <= 1000 &&
     y + h <= 1000
   );
+}
+
+// Models round loosely and fill in fields that a close-up doesn't have. None of
+// that changes which part of the screen they mean. Anything else is refused.
+const empty = (value) => value == null || value === "" || value === 0;
+function closeUp({ action: _, effect, x, y, w, h, ...rest }) {
+  if (!empty(effect) && effect !== "none") return null;
+  if (!Object.values(rest).every(empty)) return null;
+  if (![x, y, w, h].every(Number.isFinite)) return null;
+  const box = {
+    x: Math.round(x),
+    y: Math.round(y),
+    w: Math.round(w),
+    h: Math.round(h),
+  };
+  // Rounding both can push the far edge out by one.
+  if (x + w <= 1000) box.w = Math.min(box.w, 1000 - box.x);
+  if (y + h <= 1000) box.h = Math.min(box.h, 1000 - box.y);
+  return validRegion(box) ? box : null;
 }
 
 const inline = (image) =>
@@ -83,8 +110,9 @@ function translate(step, crop, bounds) {
       step.action,
     )
   )
-    throw Error("Unsupported action");
-  if (![step.x, step.y].every(Number.isFinite)) throw Error("Invalid position");
+    throw new InvalidCloseUp("Unsupported action", detailHint);
+  if (![step.x, step.y].every(Number.isFinite))
+    throw new InvalidCloseUp("Invalid position", detailHint);
   const point = {
     ...step,
     x: x + (step.x * w) / 1000,
@@ -97,7 +125,7 @@ function translate(step, crop, bounds) {
     !inside(point.x, x, w, bounds?.width) ||
     !inside(point.y, y, h, bounds?.height)
   ) {
-    throw Error("Invalid position");
+    throw new InvalidCloseUp("Invalid position", detailHint);
   }
   return point;
 }
@@ -178,22 +206,15 @@ class View {
 
   resolve(batch) {
     if (Array.isArray(batch) && batch.some((s) => s?.action === "zoom")) {
-      const step = batch[0];
-      if (
-        batch.length !== 1 ||
-        this.region ||
-        !this.#source ||
-        this.count >= 3 ||
-        step.effect !== "none" ||
-        Object.keys(step).some(
-          (k) => !["action", "x", "y", "w", "h", "effect"].includes(k),
-        ) ||
-        !validRegion(step)
-      )
+      if (batch.some(usesReference) || (!this.region && !this.#source))
         throw Error("Invalid region");
+      if (this.region) throw new InvalidCloseUp("Invalid region", detailHint);
+      if (this.count >= 3)
+        throw new InvalidCloseUp("Invalid region", spentHint);
+      const box = batch.length === 1 ? closeUp(batch[0]) : null;
+      if (!box) throw new InvalidCloseUp("Invalid region", regionHint);
       this.count++;
-      const { x, y, w, h } = step;
-      return { box: { x, y, w, h } };
+      return { box };
     }
     const checked = modelSteps(
       batch,
@@ -201,7 +222,8 @@ class View {
       this.region ? null : this.#run,
     );
     if (!this.region) return { steps: checked };
-    if (checked.length !== 1) throw Error("Unsupported action");
+    if (checked.length !== 1)
+      throw new InvalidCloseUp("Unsupported action", detailHint);
     return {
       steps: validate([translate(checked[0], this.region, this.#bounds)]),
     };

@@ -34,7 +34,7 @@ func find(_ root: Element, _ wanted: String, _ matches: (Element) -> Bool) -> El
     return nil
 }
 func finish(_ message: String) -> Never { print(message); exit(0) }
-func pause() -> Never { finish("paused") }
+func pauseSelection() -> Never { finish("paused") }
 
 guard CommandLine.arguments.count == 3, let pid = Int32(CommandLine.arguments[1]),
       AXIsProcessTrusted() else { finish("skip") }
@@ -60,7 +60,7 @@ func check() {
     guard inputs() == baseline, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
           let current = child(app, "AXFocusedWindow"), CFEqual(current, window),
           let url = read(web, "AXURL") as? URL, url.host == original.host,
-          url.scheme == original.scheme, url.path == original.path else { pause() }
+          url.scheme == original.scheme, url.path == original.path else { pauseSelection() }
 }
 func results() -> Bool {
     guard let url = read(web, "AXURL") as? URL else { return false }
@@ -72,18 +72,18 @@ if !results() {
           (read(search, "AXValue") as? String) == "" else { finish("skip") }
     check()
     guard AXUIElementSetAttributeValue(search, "AXFocused" as CFString, kCFBooleanTrue) == .success,
-          AXUIElementSetAttributeValue(search, "AXValue" as CFString, query as CFString) == .success else { pause() }
+          AXUIElementSetAttributeValue(search, "AXValue" as CFString, query as CFString) == .success else { pauseSelection() }
     usleep(50000)
     check()
     guard (read(search, "AXValue") as? String) == query,
           let focus = child(app, "AXFocusedUIElement"), CFEqual(focus, search),
           let down = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: true),
-          let up = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: false) else { pause() }
+          let up = CGEvent(keyboardEventSource: nil, virtualKey: 36, keyDown: false) else { pauseSelection() }
     down.flags = []; up.flags = []
     down.postToPid(pid); up.postToPid(pid)
     usleep(120000)
     let after = inputs()
-    guard after == baseline || (after[3] == baseline[3] &+ 1 && after.enumerated().allSatisfy({ $0.offset == 3 || $0.element == baseline[$0.offset] })) else { pause() }
+    guard after == baseline || (after[3] == baseline[3] &+ 1 && after.enumerated().allSatisfy({ $0.offset == 3 || $0.element == baseline[$0.offset] })) else { pauseSelection() }
     baseline = after
     for _ in 0..<25 {
         check()
@@ -92,7 +92,7 @@ if !results() {
     }
 }
 check()
-guard results() else { pause() }
+guard results() else { pauseSelection() }
 usleep(160000)
 guard let table = find(web, "AXTable", { has($0, "zt") }) else { finish("skip") }
 let rows = children(table, "AXRows")
@@ -107,18 +107,18 @@ guard !targets.isEmpty, !rows.contains(where: { selected($0) && !matches($0) }) 
 func verify() {
     check()
     let current = children(table, "AXRows")
-    guard results(), current.count == rows.count, zip(current, rows).allSatisfy({ CFEqual($0, $1) }) else { pause() }
+    guard results(), current.count == rows.count, zip(current, rows).allSatisfy({ CFEqual($0, $1) }) else { pauseSelection() }
 }
 for row in targets where !selected(row) {
-    guard let box = find(row, "AXCheckBox", { has($0, "oZ-jc") }) else { pause() }
+    guard let box = find(row, "AXCheckBox", { has($0, "oZ-jc") }) else { pauseSelection() }
     verify()
-    guard matches(row), !selected(row), AXUIElementPerformAction(box, "AXPress" as CFString) == .success else { pause() }
+    guard matches(row), !selected(row), AXUIElementPerformAction(box, "AXPress" as CFString) == .success else { pauseSelection() }
     for _ in 0..<10 {
         if selected(row) { break }
         usleep(15000)
     }
-    guard selected(row) else { pause() }
+    guard selected(row) else { pauseSelection() }
 }
 verify()
-guard rows.allSatisfy({ selected($0) == matches($0) }), rows.filter(selected).count == targets.count else { pause() }
+guard rows.allSatisfy({ selected($0) == matches($0) }), rows.filter(selected).count == targets.count else { pauseSelection() }
 finish(String(targets.count))
