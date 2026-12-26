@@ -348,6 +348,9 @@ function approve(
     const center = anchor?.center ?? x + workArea.width / 2;
     const top = anchor?.top ?? y + 7;
     const panel = new BrowserWindow({
+      // Only a panel gets clicks over another app's full-screen window. The
+      // first click has to count, because this window is never active.
+      ...(mac && { type: "panel", acceptFirstMouse: true }),
       focusable: false,
       frame: false,
       transparent: true,

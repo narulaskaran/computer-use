@@ -482,6 +482,47 @@ test("a pointer-only button requires a fresh foreground match and unchanged pixe
   }
 });
 
+test("an allowed Mac button without a press action gets one checked pointer click", async () => {
+  const start = async (options = {}) => {
+    const desk = setup({
+      reviewMode: () => "matters",
+      snapshot: () => view({ ...button, name: "Delete" }),
+      press: () => "pointer",
+      ...options,
+    });
+    const { guard } = desk;
+    desk.window = "brave:1";
+    desk.count = 0;
+    // Only the Mac answer. Windows would have answered at once.
+    guard.inFront = () => null;
+    guard.keyWindow = () => desk.window;
+    guard.clicks = () => desk.count;
+    guard.strokes = () => 0;
+    await guard.observe("before");
+    const result = await guard.before({ ...click, effect: "delete" }, noop);
+    return { ...desk, desk, result };
+  };
+  const { guard, events, result } = await start();
+  assert.equal(result.pressed, undefined);
+  await guard.recheck(result, click);
+  await result.confirm();
+  assert.deepEqual(events, ["ask", "press", "matches", "matches"]);
+
+  for (const change of [
+    { window: "brave:2" },
+    { window: null },
+    { count: 1 },
+  ]) {
+    const { desk, result } = await start();
+    Object.assign(desk, change);
+    await assert.rejects(result.verify(), /target changed/);
+    await assert.rejects(result.confirm(), /target changed/);
+  }
+  const gone = await start({ matches: () => false });
+  await assert.rejects(gone.result.confirm(), /target changed/);
+  await assert.rejects(start({ allow: false }), /Action cancelled/);
+});
+
 test("a background button cannot borrow the pointer when it lacks InvokePattern", async () => {
   const { guard, events } = setup({ press: () => "pointer" });
   guard.access.focus = () => ({

@@ -741,6 +741,7 @@ function startDesktop() {
     clicks: () => driver.clicks?.(),
     strokes: () => driver.strokes?.(),
     inFront: frontNow,
+    keyWindow: () => (mac ? frontWindow() : null),
     reviewMode,
     patchMatches: (old, now, step, area) =>
       patchMatches(

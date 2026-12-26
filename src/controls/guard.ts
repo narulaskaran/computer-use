@@ -252,6 +252,7 @@ class Guard {
   declare approve;
   declare pressed;
   declare inFront;
+  declare keyWindow;
   declare movement;
   declare untouched;
   declare scrollChanged;
@@ -275,6 +276,7 @@ class Guard {
     clicks = () => null,
     strokes = () => null,
     inFront = () => null,
+    keyWindow = () => null,
     multiple = () => false,
     area = bounds,
     windowFrame,
@@ -300,6 +302,7 @@ class Guard {
       clicks,
       strokes,
       inFront,
+      keyWindow,
       multiple,
       area,
       windowFrame,
@@ -1068,13 +1071,22 @@ class Guard {
       if (goal && (ok === "unsent" || ok === "pointer")) stale();
       if (background && (ok === "unsent" || ok === "pointer"))
         throw Error(needsFocus);
-      // A Windows button without InvokePattern was positively identified.
-      // Require the same control again at the final pointer check. A slow
-      // helper and a matching picture alone cannot substitute for that answer.
+      // A button without a native press was positively identified. Require the
+      // same control again at the final pointer check. A slow helper and a
+      // matching picture alone cannot substitute for that answer.
       if (ok === "pointer") {
         const watch = before.watch ?? this.watchClick(check);
-        if (!watch) stale();
-        return { ...before, verify: watch };
+        if (watch) return { ...before, verify: watch };
+        // A Mac takes longer to name the window, so ask only for this click.
+        // Then ask for the button once more, with the pointer already on it.
+        const last = this.watchClick(check, () => this.keyWindow());
+        if (!last) stale();
+        const confirm = async () => {
+          await last();
+          if ((await this.access.run("matches", item.target)) !== true) stale();
+          await last();
+        };
+        return { ...before, verify: last, confirm };
       }
       if (ok === "unsent" && before.verify) stale();
       if (ok === "unsent") return { ...before, unanswered: true };
@@ -1089,8 +1101,8 @@ class Guard {
   }
   // Only Windows can identify the foreground window synchronously and count
   // both kinds of input. Movement of the person's own pointer is harmless.
-  watchClick(check) {
-    const window = this.inFront();
+  watchClick(check, front = () => this.inFront()) {
+    const window = front();
     if (!window) return;
     const { signal, observation } = this;
     const { clicks, strokes } = this.hands();
@@ -1101,7 +1113,7 @@ class Guard {
       signal.throwIfAborted();
       if (
         this.observation !== observation ||
-        this.inFront() !== window ||
+        front() !== window ||
         this.clicks() !== clicks ||
         this.strokes() !== strokes
       )
