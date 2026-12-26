@@ -328,6 +328,7 @@ class Subscription {
             complete(text, this.shortcuts, this.language)
           );
         },
+        { raw: true },
       );
     }
     this.ready = this.start();

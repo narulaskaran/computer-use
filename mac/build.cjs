@@ -1,4 +1,5 @@
 const assert = require("node:assert/strict"),
+  { createHash } = require("node:crypto"),
   fs = require("node:fs"),
   path = require("node:path"),
   { execFileSync: run } = require("node:child_process");
@@ -35,14 +36,25 @@ for (const name of [
   fs.rmSync(name, { recursive: true, force: true });
   fs.cpSync(path.join(src, name), name, { recursive: true });
 }
-exec(
-  "npm",
-  "ci",
-  "--legacy-peer-deps",
-  "--ignore-scripts",
-  "--no-audit",
-  "--no-fund",
-);
+const lockHash = createHash("sha256")
+  .update(fs.readFileSync("package-lock.json"))
+  .digest("hex");
+const lockStamp = "node_modules/.lock-hash";
+if (
+  !fs.existsSync("node_modules/.bin/electron-builder") ||
+  !fs.existsSync(lockStamp) ||
+  fs.readFileSync(lockStamp, "utf8") !== lockHash
+) {
+  exec(
+    "npm",
+    "ci",
+    "--legacy-peer-deps",
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+  );
+  fs.writeFileSync(lockStamp, lockHash);
+}
 fs.writeFileSync(
   "package.json",
   JSON.stringify(require("../shared/manifest.cjs")(process.platform), null, 2),

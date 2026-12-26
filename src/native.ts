@@ -116,10 +116,11 @@ function quartz() {
     // (1), or `typing` above would take them for the person's own keys.
     type(events) {
       for (const text of events) {
+        const buf = Buffer.from(text, "utf16le");
         for (const down of [true, false]) {
           const e = keyboard(null, 0, down);
           flags(e, 0);
-          unicode(e, text.length, Buffer.from(text, "utf16le"));
+          unicode(e, text.length, buf);
           emit(e, 1);
         }
       }
@@ -159,13 +160,19 @@ function windows() {
   const attribute = ffi
     .load("dwmapi.dll")
     .func("int DwmGetWindowAttribute(void *, uint32_t, void *, uint32_t)");
+  const cloakBuf = Buffer.alloc(4);
+  const classBuf = Buffer.alloc(128);
+  const pidBuf = Buffer.alloc(4);
+  const rectBuf = Buffer.alloc(16);
+  const pointBuf = Buffer.alloc(8);
+  const deviceBuf = Buffer.alloc(840);
   // Start and Search never close. Windows only stops drawing them.
   const cloaked = (window) => {
-    const value = Buffer.alloc(4);
+    cloakBuf.writeUInt32LE(0, 0);
     return (
       !!window &&
-      !attribute(window, 14 /* CLOAKED */, value, 4) &&
-      value.readUInt32LE() > 0
+      !attribute(window, 14 /* CLOAKED */, cloakBuf, 4) &&
+      cloakBuf.readUInt32LE() > 0
     );
   };
   // Somebody can still go back to this window.
@@ -181,10 +188,8 @@ function windows() {
   const device = lib.func(
     "int EnumDisplayDevicesW(const void *, uint32_t, void *, uint32_t)",
   );
-  const className = (window) => {
-    const name = Buffer.alloc(128);
-    return name.toString("utf16le", 0, classOf(window, name, 64) * 2);
-  };
+  const className = (window) =>
+    classBuf.toString("utf16le", 0, classOf(window, classBuf, 64) * 2);
   const rectangle = (buffer, at = 0) => {
     const [left, top, right, bottom] = [0, 4, 8, 12].map((n) =>
       buffer.readInt32LE(at + n),
@@ -252,9 +257,9 @@ function windows() {
           )
         )
           continue;
-        const pid = Buffer.alloc(4);
-        owner(window, pid);
-        if (pid.readUInt32LE() !== process.pid) return window;
+        pidBuf.writeUInt32LE(0, 0);
+        owner(window, pidBuf);
+        if (pidBuf.readUInt32LE() !== process.pid) return window;
       }
       return null;
     },
@@ -277,9 +282,9 @@ function windows() {
         (rect) => attribute(window, 9 /* EXTENDED_FRAME_BOUNDS */, rect, 16),
         (rect) => !outer(window, rect),
       ]) {
-        const rect = Buffer.alloc(16);
-        if (read(rect)) continue;
-        const frame = rectangle(rect);
+        rectBuf.fill(0);
+        if (read(rectBuf)) continue;
+        const frame = rectangle(rectBuf);
         if (frame.width > 0 && frame.height > 0) return frame;
       }
       return null;
@@ -293,9 +298,9 @@ function windows() {
     enterHeld: () => held(13) < 0,
     heldKeys: () => [...windowsKeys(held)],
     cursorPixels() {
-      const p = Buffer.alloc(8);
-      if (!getCursor(p)) throw Error("Paused · The target changed. Ask again.");
-      return { x: p.readInt32LE(0), y: p.readInt32LE(4) };
+      if (!getCursor(pointBuf))
+        throw Error("Paused · The target changed. Ask again.");
+      return { x: pointBuf.readInt32LE(0), y: pointBuf.readInt32LE(4) };
     },
     // Electron rounds the size to whole DIPs. Use that estimate only to
     // identify the monitor, never to calculate an input coordinate.
@@ -319,11 +324,11 @@ function windows() {
     primaryScreen() {
       const main = [];
       for (let i = 0; i < 64; i++) {
-        const info = Buffer.alloc(840); // DISPLAY_DEVICEW
-        info.writeUInt32LE(info.length);
-        if (!device(null, i, info, 0)) break;
+        deviceBuf.fill(0);
+        deviceBuf.writeUInt32LE(deviceBuf.length);
+        if (!device(null, i, deviceBuf, 0)) break;
         // Switched on (1) and main (4).
-        if ((info.readUInt32LE(324) & 5) === 5) main.push(i);
+        if ((deviceBuf.readUInt32LE(324) & 5) === 5) main.push(i);
       }
       return main.length === 1 ? main[0] : null;
     },
@@ -346,10 +351,10 @@ function windows() {
       if (!name) return null;
       let found = null;
       for (let i = 0; i < 64; i++) {
-        const output = Buffer.alloc(840);
-        output.writeUInt32LE(output.length);
-        if (!device(null, i, output, 0)) return found;
-        if (!(output.readUInt32LE(324) & 1) || nameAt(output, 4) !== name)
+        deviceBuf.fill(0);
+        deviceBuf.writeUInt32LE(deviceBuf.length);
+        if (!device(null, i, deviceBuf, 0)) return found;
+        if (!(deviceBuf.readUInt32LE(324) & 1) || nameAt(deviceBuf, 4) !== name)
           continue;
         if (found !== null) return null;
         found = i;

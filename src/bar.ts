@@ -128,7 +128,11 @@ function refresh() {
   $("wave").hidden = mode !== "listening";
   $("gear").hidden = !idle || !!prefs?.wayland;
   const open = !$("settings").hidden;
-  $("gear").replaceChildren(draw(open ? "close" : "gear"));
+  const gearIcon = open ? "close" : "gear";
+  if ($("gear").dataset.icon !== gearIcon) {
+    $("gear").dataset.icon = gearIcon;
+    $("gear").replaceChildren(draw(gearIcon));
+  }
   $("gear").title = tr(open ? "Close" : "Settings");
   $("gear").setAttribute("aria-label", $("gear").title);
   $("carry").hidden = mode !== "paused";
@@ -144,7 +148,11 @@ function refresh() {
       : voiceOff && !typed;
   $("go").classList.toggle("mic", !typed);
   $("go").classList.toggle("stop", typed);
-  $("go").replaceChildren(draw(typed ? "send" : "mic"));
+  const goIcon = typed ? "send" : "mic";
+  if ($("go").dataset.icon !== goIcon) {
+    $("go").dataset.icon = goIcon;
+    $("go").replaceChildren(draw(goIcon));
+  }
   $("go").title = tr(typed ? "Send" : "Start listening");
   $("go").setAttribute("aria-label", $("go").title);
   if (mode === "listening") wave.start();

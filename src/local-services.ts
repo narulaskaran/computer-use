@@ -295,13 +295,15 @@ async function transcribe(wav, request, signal, language, tr) {
   const url = server
     ? await ready("whisper", request, signal)
     : endpoint("whisper");
-  const audio = Buffer.from(wav.split(",")[1], "base64");
+  const audio = Buffer.isBuffer(wav)
+    ? wav
+    : Buffer.from(wav.split(",")[1], "base64");
   const window = server?.inferenceMs >= 300 && speechWindow(audio);
   async function read(spoken, report) {
     const form = new FormData();
     form.append(
       "file",
-      new Blob([audio], { type: "audio/wav" }),
+      new Blob([audio as BlobPart], { type: "audio/wav" }),
       "command.wav",
     );
     if (window) form.append("audio_ctx", window);

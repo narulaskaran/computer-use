@@ -21,7 +21,7 @@ function ridge(x, seed) {
   }
   return value;
 }
-function drawWave(canvas, level, time) {
+function drawWave(canvas, level, time, cache?) {
   const ratio = Math.min(2, devicePixelRatio) || 1;
   const { clientWidth: width, clientHeight: height } = canvas;
   if (!width) return;
@@ -29,19 +29,38 @@ function drawWave(canvas, level, time) {
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
   }
-  const context = canvas.getContext("2d");
-  const style = getComputedStyle(canvas);
+  const context = cache?.context ?? canvas.getContext("2d");
+  if (cache) cache.context = context;
+  let colors = cache?.colors;
+  if (!colors) {
+    const style = getComputedStyle(canvas);
+    colors = [
+      style.getPropertyValue("--color-ice"),
+      style.getPropertyValue("--color-text"),
+    ];
+    if (cache) cache.colors = colors;
+  }
+  let edges = cache?.width === width ? cache.edges : null;
+  if (!edges) {
+    edges = new Float64Array(Math.floor(width / 2) + 1);
+    for (let i = 0; i < edges.length; i++)
+      edges[i] = Math.sin((Math.PI * (i * 2)) / width);
+    if (cache) {
+      cache.width = width;
+      cache.edges = edges;
+    }
+  }
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.clearRect(0, 0, width, height);
   const base = height - 1.5;
-  for (const [name, alpha, pace, stretch] of [
-    ["--color-ice", 0.35, 1.7, 1.12],
-    ["--color-text", 0.95, 1, 0.85],
+  for (const [layer, alpha, pace, stretch] of [
+    [0, 0.35, 1.7, 1.12],
+    [1, 0.95, 1, 0.85],
   ] as const) {
     context.beginPath();
     context.moveTo(0, base);
-    for (let x = 0; x <= width; x += 2) {
-      const edge = Math.sin((Math.PI * x) / width);
+    for (let x = 0, i = 0; x <= width; x += 2, i++) {
+      const edge = edges[i];
       const peak = ridge((x / width) * 4.5 + time / (900 * pace), 5 + pace * 9);
       context.lineTo(
         x,
@@ -51,7 +70,7 @@ function drawWave(canvas, level, time) {
     context.lineTo(width, base);
     context.closePath();
     context.globalAlpha = alpha;
-    context.fillStyle = style.getPropertyValue(name);
+    context.fillStyle = colors[layer];
     context.fill();
   }
   context.globalAlpha = 1;
@@ -63,20 +82,28 @@ class Wave {
   declare target: number;
   declare still;
   declare frame: number;
+  declare cache;
 
   constructor(canvas) {
     this.canvas = canvas;
     this.level = this.target = 0;
     this.still = matchMedia("(prefers-reduced-motion: reduce)");
+    this.cache = {};
   }
   set(level) {
     this.target = Math.max(0, Math.min(1, level));
   }
   start() {
     if (this.frame) return;
+    this.cache.colors = null;
     const step = (time) => {
       this.level += (this.target - this.level) * 0.22;
-      drawWave(this.canvas, this.level, this.still.matches ? 0 : time);
+      drawWave(
+        this.canvas,
+        this.level,
+        this.still.matches ? 0 : time,
+        this.cache,
+      );
       this.frame = requestAnimationFrame(step);
     };
     this.frame = requestAnimationFrame(step);

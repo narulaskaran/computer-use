@@ -236,6 +236,7 @@ class LocalVision {
         transcribe(audio, this.request, signal, this.language, this.tr),
       this.partial && ((text) => this.partial(text)),
       (text) => complete(text, this.shortcuts, this.language),
+      { raw: true },
     );
   }
   voiceReady() {

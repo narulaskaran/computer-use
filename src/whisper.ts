@@ -4,7 +4,7 @@ const { existsSync } = require("node:fs");
 const { createServer } = require("node:net");
 const { join } = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { wave }: typeof import("./speech") = require("./speech");
+const { waveBuffer }: typeof import("./speech") = require("./speech");
 
 // scripts/whisper.js builds these files for the installer.
 const model = "ggml-base-q5_1.bin";
@@ -197,10 +197,10 @@ class WhisperServer extends PackagedServer {
     // Transcribe silence once. This loads the graphics code on a Mac and finds
     // an unsupported processor on Windows before anyone speaks.
     const form = new FormData();
-    const silence = wave(Buffer.alloc(32000), 16000).split(",")[1];
+    const silence = waveBuffer(Buffer.alloc(32000), 16000);
     form.append(
       "file",
-      new Blob([Buffer.from(silence, "base64")], { type: "audio/wav" }),
+      new Blob([silence], { type: "audio/wav" }),
       "silence.wav",
     );
     form.append("response_format", "json");
