@@ -82,13 +82,13 @@ public sealed class ActiveWindow {
   int remaining = 512;
   AutomationElement target;
 
+  static readonly SHA256 sha = SHA256.Create();
+
   static string Identity(AutomationElement element, string prefix) {
     int[] id = element.GetRuntimeId();
     if (id == null || id.Length == 0) throw new InvalidOperationException();
-    using (var sha = SHA256.Create()) {
-      var bytes = Encoding.UTF8.GetBytes(prefix + ":" + String.Join(".", id));
-      return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
-    }
+    var bytes = Encoding.UTF8.GetBytes(prefix + ":" + String.Join(".", id));
+    return BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
   }
 
   public ActiveWindow(int self) : this(self, null) {}
@@ -213,15 +213,17 @@ public sealed class ActiveWindow {
     return null;
   }
 
-  ControlInfo Read(AutomationElement element) {
+  ControlInfo Read(AutomationElement element, int? hitX = null, int? hitY = null) {
     var info = element.Cached;
     string role = Role(info.ControlType);
     var box = info.BoundingRectangle;
     if (role == null || box.IsEmpty || box.Width < 1 || box.Height < 1) return null;
     int x = checked((int)Math.Floor(box.X + box.Width / 2));
     int y = checked((int)Math.Floor(box.Y + box.Height / 2));
-    var hit = Hit(x, y, element);
-    if (hit == null || !Automation.Compare(element, hit)) return null;
+    if (hitX != x || hitY != y) {
+      var hit = Hit(x, y, element);
+      if (hit == null || !Automation.Compare(element, hit)) return null;
+    }
     if (role == "button" && (bool)element.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty))
       role = "switch";
     // Never cache Name across the tree or inspect text/value patterns.
@@ -270,7 +272,7 @@ public sealed class ActiveWindow {
       if (!Allowed(ancestor)) return;
       ancestor = walker.GetParent(ancestor, cache);
       if (ancestor != null && Automation.Compare(ancestor, root)) {
-        var row = Read(node);
+        var row = Read(node, x, y);
         if (row == null) return;
         // A visible button may have no InvokePattern. Keep its identity for
         // read-only checks, but never arm an invocation for that button.
@@ -341,10 +343,11 @@ public static class Helper {
       var window = Get(request, "window") as string;
       var reply = new Dictionary<string, object> { { "id", Get(request, "id") }, { "focus", null } };
       try {
-        if (Flag(request, "named") && self != 0) {
+        bool named = Flag(request, "named");
+        if ((named || Flag(request, "walk")) && self != 0) {
           // Never cache a previous walk. Only the process is reused.
           var view = new ActiveWindow(self);
-          view.Walk(true);
+          view.Walk(named);
           if (view.Active()) reply["view"] = view;
         } else if (window != null) {
           var view = new ActiveWindow(self);

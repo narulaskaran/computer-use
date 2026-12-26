@@ -147,7 +147,7 @@ function countPresses(read) {
   let count = 0;
   function held(key) {
     const state = read(key);
-    if (!buttons.includes(key)) return state;
+    if (key > 6 || !buttons.includes(key)) return state;
     if (state & 1 || (state < 0 && !down.has(key))) count++;
     if (state < 0) down.add(key);
     else down.delete(key);
@@ -166,12 +166,16 @@ const modifiers = new Set([
   16, 17, 18, 91, 92, 0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5,
 ]);
 function countStrokes(held) {
-  let down = new Set(),
-    count = 0;
+  const down = new Uint8Array(224);
+  let count = 0;
   return () => {
-    const now = new Set(windowsKeys(held));
-    for (const key of now) if (!down.has(key) && !modifiers.has(key)) count++;
-    down = now;
+    for (let vk = 8; vk < 223; vk++) {
+      if (vk >= 0xc3 && vk <= 0xda) continue;
+      const state = held(vk);
+      const pressed = state < 0;
+      if (!modifiers.has(vk) && (state & 1 || (pressed && !down[vk]))) count++;
+      down[vk] = pressed ? 1 : 0;
+    }
     return count;
   };
 }
