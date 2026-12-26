@@ -120,3 +120,9 @@ The causes were reproduced. In the first live try after that, the click on Allow
 - `checks.log` in Opensky's data folder now names the check that held an action back and how many pixels differed where. It has no names, text or pictures.
 
 These fixes pass automated tests only and still need a live run on the Mac.
+
+## Mac CI runners · 2026-12-26
+
+**Tested here**, 2026-12-26, from the repository's own Actions history. GitHub picked up 2 of 20 `macos-latest` jobs and cancelled the rest after 15 minutes, citing arm64 capacity. Windows got a runner 20 times out of 20. macOS therefore runs in [its own workflow](../.github/workflows/conformance-macos.yml) on `main`, nightly and by hand, while pull requests use Linux and Windows. Run it by hand before a release.
+
+Both Mac jobs that did run failed the same five tests, because the runner has Firefox and Edge installed and the tests expected them to be unlisted. The Linux run now repeats those test files as a simulated Mac with those apps. A self-hosted Mac is not used, since this repository is public and a fork's pull request could run code on it.

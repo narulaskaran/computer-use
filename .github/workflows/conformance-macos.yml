@@ -1,0 +1,35 @@
+name: macOS conformance
+# GitHub often has no free macOS runner and cancels the job after 15 minutes.
+# Run this by hand before a release or for a Mac-specific change:
+#   gh workflow run conformance-macos.yml --ref <branch> [-f runner=macos-15-intel]
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner label
+        type: choice
+        options: [macos-latest, macos-15-intel]
+        default: macos-latest
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.runner || 'macos-latest' }}
+  cancel-in-progress: true
+jobs:
+  contracts:
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-lockfile.js
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - run: node prototype/compare.cjs

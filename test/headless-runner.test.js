@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+require("./fixtures/no-installed-apps");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
