@@ -144,6 +144,11 @@ class Speech {
   declare rawAudio: boolean;
   declare onPartial: (text: string) => void;
   declare complete: (text: string) => boolean;
+  // Only with a head start. Every reading of the clip so far, then a pause that
+  // could be the end of it, and the person going on after all.
+  declare onReading?: (text: string) => void;
+  declare onPause?: (text: string) => void;
+  declare onResume?: () => void;
   declare pending;
   declare partialRequest;
   declare skipPreviews: boolean;
@@ -188,14 +193,21 @@ class Speech {
     this.complete = complete;
   }
   discardTranscript() {
-    this.pending?.controller.abort();
+    const { pending } = this;
+    pending?.controller.abort();
     this.pending = null;
+    if (pending?.told) this.onResume?.();
+  }
+  // Keep reading a longer request while its steps can still go ahead.
+  get longest() {
+    return this.onReading ? 500 : 150;
   }
   discardPartial() {
     if (!this.partialRequest) return;
     // Cancelling the response doesn't guarantee the server stopped working.
     // Give the rest of this utterance to the final transcript.
-    this.skipPreviews = true;
+    // Steps are found in these, so with a head start they go on.
+    this.skipPreviews = !this.onReading;
     this.partialRequest.controller.abort();
     this.partialRequest = null;
   }
@@ -222,7 +234,7 @@ class Speech {
     // The work under way waits for this one, so it's worth the time anywhere.
     if (
       !this.undecided &&
-      (this.skipPreviews || this.parts.length > 150 || !this.quick)
+      (this.skipPreviews || this.parts.length > this.longest || !this.quick)
     )
       return;
     const controller = new AbortController();
@@ -233,11 +245,16 @@ class Speech {
         if (this.partialRequest !== request) return;
         this.heard(text);
         if (text) this.onPartial(text);
+        this.tell(text);
       })
       .catch(() => {})
       .finally(() => {
         if (this.partialRequest === request) this.partialRequest = null;
       });
+  }
+  // A sound during other work belongs to nobody until it has words in it.
+  tell(text) {
+    if (text && !this.held) this.onReading?.(text);
   }
   async transcript(audio, signal, pending) {
     if (signal.aborted) {
@@ -275,6 +292,7 @@ class Speech {
       text?: string;
       error?: unknown;
       settled?: boolean;
+      told?: boolean;
     } = { controller, last };
     this.pending = pending;
     pending.result = this.read(controller.signal)
@@ -286,6 +304,7 @@ class Speech {
         pending.settled = true;
         if (this.pending === pending) {
           this.heard(pending.text);
+          this.tell(pending.text);
           this.decide();
         }
         const clip = this.late.find((late) => late.pending === pending);
@@ -335,6 +354,10 @@ class Speech {
     const { text, error, last } = pending;
     if (text) {
       if (this.complete(text)) this.end();
+      else if (this.onPause && !this.held && !pending.told) {
+        pending.told = true;
+        this.onPause(text);
+      }
     } else if (last || error?.cause?.name === "TimeoutError") this.end();
     else this.hear(true);
   }
@@ -425,7 +448,10 @@ class Speech {
           this.quiet >= limit - onsetBlocks);
       if (talking) this.discardTranscript();
       else if (loud && this.pending) this.pending.stale = true;
-      if (!loud && !this.undecided) this.discardPartial();
+      // A reading for the next step can finish between two words. Only a pause
+      // long enough for a transcript of its own ends it.
+      const gap = !!this.onReading && this.quiet < this.pauseBlocks - 8;
+      if (!loud && !this.undecided && !gap) this.discardPartial();
       if (talking && !this.partialRequest) {
         this.partialBlocks++;
         // Find out sooner whether to stop the work under way.

@@ -6,6 +6,7 @@ The Mac and Windows apps are installed and passed the same live test, with synth
 
 - [Mac app, privacy and results](mac-preview.md) and [Mac test results](macos.md)
 - [Windows app and earlier checks](windows.md)
+- [Acting while someone is still talking](realtime.md)
 - [Development plan](plan.md)
 - [Stock desktop tests](desktop.md)
 - [Capture and provider boundaries](capture.md)

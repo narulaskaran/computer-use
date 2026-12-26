@@ -333,12 +333,15 @@ test("a key change keeps the current provider’s consent and a switch respects 
     });
     const pending = connect("vision");
     invoke("set", "autoListen", same);
+    invoke("set", "headStart", true);
     invoke("set", "shareControls", true);
     invoke("set", "reviewMode", "never");
     checks[0].resolve();
     await pending;
     const saved = writes.at(-1);
     assert.equal(saved.autoListen, same);
+    // Permission to send words early belongs to one service too.
+    assert.equal(!!saved.headStart, same);
     assert.equal(saved.shareControls, same);
     assert.equal(saved.reviewMode, same ? "never" : "matters");
   }

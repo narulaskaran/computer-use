@@ -7,6 +7,7 @@ interface Preferences {
   autoListen?: boolean;
   voice?: boolean;
   localVoice?: boolean;
+  headStart?: boolean;
   oneWindow?: boolean;
   automaticUpdates?: boolean;
   asksLess?: boolean;

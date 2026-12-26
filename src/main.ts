@@ -694,6 +694,12 @@ function startDesktop() {
     read: () => media("frame"),
     front: frontApp,
     approve: async (proposal) => {
+      // A question in the middle of a sentence would take the rest of it for an
+      // answer.
+      while (live?.talking) {
+        await delay(25);
+        proposal.signal.throwIfAborted();
+      }
       let keyboard = false,
         clicked = false,
         touched = false;
@@ -984,6 +990,7 @@ function startDesktop() {
         "preferences",
         "speed",
         "localVoice",
+        "headStart",
         "voice",
         "shareControls",
         "oneWindow",
@@ -1020,6 +1027,7 @@ function startDesktop() {
       customBaseUrl: config.customBaseUrl || "",
       // Who turns speech into text: this computer or the AI itself.
       hears: hearsDirectly() ? "ai" : "here",
+      headStart: config.headStart === true,
       language: languageCode(config.language),
       languages: languageCatalog(),
       preferences: config.preferences || "",
@@ -1265,6 +1273,8 @@ function startDesktop() {
     // A new AI never inherits permission to be sent sound as soon as the
     // bar opens. A “no” to listening stays a no.
     if (!same && next.autoListen) delete next.autoListen;
+    // Nor does it get words before the end of a request.
+    if (!same) delete next.headStart;
     // Speech stays here whenever Opensky brings its own speech server.
     next.routerAudio =
       connection === "openrouter" &&
@@ -3291,6 +3301,16 @@ function startDesktop() {
         if (token === epoch && !voice && !busy && bar.isVisible()) ui("listen");
       }, 1500);
     };
+    const plain = (text) =>
+      !lesson &&
+      !request?.readOnly &&
+      !numbers.active &&
+      numberCommand(text, false, config.language) === undefined &&
+      !spokenStop(text) &&
+      !learningCommand(text) &&
+      !desktopCommand(text) &&
+      !browserCommand(text) &&
+      !isWorkflow(text);
     let settled;
     // Only when a request is on its way. While somebody is still talking, the
     // bar stays, with Stop in reach.
@@ -3366,6 +3386,42 @@ function startDesktop() {
       },
       audioEnabled: !!config.routerAudio,
       localVoice: mode === "chatgpt" && !!config.localVoice,
+      headStart:
+        ["chatgpt", "openrouter"].includes(mode) && config.headStart === true,
+      // Learning, numbers and a single shared window each have rules of their
+      // own about what was said. They wait for the whole request.
+      mayStart: (text) => {
+        if (!plain(text) || windowOnly.active || reviewMode() === "all")
+          return false;
+        rememberRequest(text);
+        return true;
+      },
+      // Whatever this computer can do by itself doesn't need the AI.
+      mayPrepare: (text) => {
+        const router: typeof import("./router.cjs") = require("./router.cjs");
+        return (
+          plain(text) &&
+          !shortcuts.peek(text, config.language) &&
+          !pointTarget(text, config.language) &&
+          !router.named(text) &&
+          !router.simple(text)
+        );
+      },
+      // An early step is over, and the person is still talking. Leave
+      // everything as it is between two requests.
+      stepped: () => {
+        const sure =
+          !guard.unverified &&
+          !guard.unverifiedClick &&
+          !guard.unverifiedLaunch;
+        clearThinkingBar();
+        guard.reset(numbers.active, { keepWarm: true });
+        restPointer();
+        disarm();
+        visibility?.restore();
+        placed = undefined;
+        return sure;
+      },
       language: languageCode(config.language),
       preferences: [
         languageInstructions(config.language),

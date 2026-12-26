@@ -541,6 +541,9 @@ const korean = {
     "말하는 동안 {service}에서 음성을 직접 듣습니다.",
   "Turn speech into text on {computer}": "{computer}에서 음성을 텍스트로 변환",
   "The sound is never saved or sent": "소리는 저장하거나 전송하지 않습니다",
+  "Start while you’re still talking": "말하는 동안 시작",
+  "{service} gets your words and screen before you finish":
+    "말이 끝나기 전에 말한 내용과 화면이 {service}에 전송됩니다",
   "Off. ChatGPT hears you directly.": "꺼짐. ChatGPT에서 음성을 직접 듣습니다.",
   "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
     "이 ChatGPT 모델은 음성을 들을 수 없습니다. 설정 → 음성을 열고 이 컴퓨터에서 음성을 텍스트로 변환하도록 켜세요.",
@@ -1412,6 +1415,9 @@ const simplifiedChinese = {
     "说话时，{service} 会直接听到你的声音。",
   "Turn speech into text on {computer}": "在{computer}上把语音转成文字",
   "The sound is never saved or sent": "声音绝不会被保存或发送",
+  "Start while you’re still talking": "在你说话时就开始",
+  "{service} gets your words and screen before you finish":
+    "你说完之前，说的话和屏幕就会发送给 {service}",
   "Off. ChatGPT hears you directly.": "已关闭。ChatGPT 会直接听到你的声音。",
   "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
     "这个 ChatGPT 模型听不到声音。请打开“设置 → 语音”，选择在这台电脑上把语音转成文字。",
@@ -2331,6 +2337,9 @@ const traditionalChinese = {
     "說話時，{service} 會直接聽到你的聲音。",
   "Turn speech into text on {computer}": "在{computer}上把語音轉成文字",
   "The sound is never saved or sent": "聲音絕不會被儲存或傳送",
+  "Start while you’re still talking": "在你說話時就開始",
+  "{service} gets your words and screen before you finish":
+    "你說完之前，說的話和螢幕就會傳送給 {service}",
   "Off. ChatGPT hears you directly.": "已關閉。ChatGPT 會直接聽到你的聲音。",
   "This ChatGPT model can’t hear you. Open Settings → Voice and turn speech into text on this computer.":
     "這個 ChatGPT 模型聽不到聲音。請開啟「設定 → 語音」，選擇在這台電腦上把語音轉成文字。",

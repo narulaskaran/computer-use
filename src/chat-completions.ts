@@ -19,6 +19,10 @@ const {
   repeats,
 }: typeof import("./commands") = require("./commands");
 const { View, desktopTool }: typeof import("./zoom") = require("./zoom");
+const {
+  HeadStart,
+  sayFor,
+}: typeof import("./head-start") = require("./head-start");
 const { aim }: typeof import("./aim.cjs") = require("./aim.cjs");
 
 // This check only adds a hint to the displayed answer. Some gateways leave
@@ -125,6 +129,13 @@ class ChatCompletions {
   options?(): object;
   declare cancel: ProviderCallbacks["cancel"];
   declare error: ProviderCallbacks["error"];
+  declare mayStart: ProviderCallbacks["mayStart"];
+  declare mayPrepare: ProviderCallbacks["mayPrepare"];
+  declare stepped: ProviderCallbacks["stepped"];
+  declare headStart: boolean;
+  declare head?: InstanceType<typeof HeadStart>;
+  // Work that began before the request was complete.
+  declare ahead: AbortController | null;
 
   constructor(key, callbacks, request = fetch) {
     Object.assign(this, callbacks);
@@ -148,22 +159,50 @@ class ChatCompletions {
     if (this.closed) return;
     this.speech.push(data);
   }
+  get talking() {
+    return !!this.head?.talking;
+  }
+  async work(message, job) {
+    const turn = (this.ahead = new AbortController());
+    job.controller = turn;
+    try {
+      await this.converse(message, message, null, turn, job);
+    } catch (e) {
+      if (!turn.signal.aborted) job.failed(Error(this.explain(e)));
+    }
+  }
+  abandon() {
+    this.ahead?.abort();
+    this.ahead = null;
+  }
   async ask(text, audio, pending) {
     if (this.closed) return;
     this.turn?.abort();
-    const { label } = this.constructor as typeof ChatCompletions;
-    const endpoint =
-      (this.constructor as typeof ChatCompletions).endpoint ?? this.endpoint;
     const turn = pending?.controller ?? new AbortController();
     this.turn = turn;
+    let said = text,
+      message = text;
     try {
       if (audio && this.speech.recognize) {
         this.arm();
         this.status("Transcribing locally…");
         text = await this.speech.transcript(audio, turn.signal, pending);
         if (turn.signal.aborted) return;
-        if (!text) return noTranscript(this, pending);
+        if (!text) {
+          this.head?.missed();
+          return noTranscript(this, pending);
+        }
         this.partial?.(text);
+        said = message = text;
+        if (this.head) {
+          const left = await this.head.settle(text);
+          if (!left || turn.signal.aborted) return;
+          ({ text, message } = left);
+          if (!text) {
+            this.remember(said, left.reply || "Done");
+            return this.done(left.reply || "Done");
+          }
+        }
         const workflow = this.workflow?.(text);
         if (workflow) {
           const result = await workflow;
@@ -190,184 +229,207 @@ class ChatCompletions {
         }
         if (turn.signal.aborted) return;
         audio = null;
-      }
-      // “I meant green” about unfinished work asks for that work, not an answer.
-      const dialogue =
-        !audio &&
-        this.history.at(-1)?.content !== interrupted &&
-        conversation(text, this.history, this.preferences);
-      const messages = dialogue || [
-        { role: "system", content: instructions + "\n" + this.preferences },
-        ...this.history,
-      ];
-      const prompt = audio
-        ? {
-            type: "input_audio",
-            input_audio: { format: "wav", data: audio.split(",")[1] },
-          }
-        : { type: "text", text };
-      this.unfinished = { text };
-      const seen = new Set();
-      const view = new View(this);
-      const past = [];
-      let box, correctionRound;
-      let corrected = false,
-        closeUps = 0;
-      for (let i = 0; i < 20; i++) {
-        // A correction keeps the original screen binding and input baseline.
-        if (i !== correctionRound) this.arm();
-        if (!dialogue && i !== correctionRound) {
-          this.status("Looking…");
-          const shot = await view.read(() => !turn.signal.aborted, box);
-          if (turn.signal.aborted) return;
-          const { image: url, prompt: mode } = shot;
-          const hint = aim(url, shot.hint);
-          const content = [
-            i
-              ? {
-                  type: "text",
-                  text: mode || "Updated screen after your actions.",
-                }
-              : prompt,
-            ...(hint ? [{ type: "text", text: hint }] : []),
-            { type: "image_url", image_url: { url } },
-          ];
-          messages.push({ role: "user", content });
-        }
-        this.status("Thinking…");
-        const requestSignal = AbortSignal.any([
-          turn.signal,
-          AbortSignal.timeout(90000),
-        ]);
-        const res = await this.request(endpoint, {
-          method: "POST",
-          redirect: "error",
-          signal: requestSignal,
-          headers: {
-            ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
-            "Content-Type": "application/json",
-            ...(this.constructor as typeof ChatCompletions).headers,
-          },
-          body: JSON.stringify(this.payload(messages, dialogue)),
-        }).catch((e) => {
-          throw Error(this.failure(e));
-        });
-        if (!res.ok)
-          throw Error(
-            {
-              401: "Check your " + label + " API key.",
-              402: label + " needs more credits.",
-              429: label + " rate limit reached. Try again shortly.",
-            }[res.status] ||
-              label +
-                " returned " +
-                res.status +
-                // From 500 on it's the server that failed, not the request.
-                (res.status < 500 ? ". Check model availability." : "."),
-          );
-        const message = await this.read(
-          res,
-          requestSignal,
-          (partial) => {
-            if (!turn.signal.aborted) this.status(partial);
-          },
-          label,
-        );
-        if (turn.signal.aborted) return;
-        if (!message) throw Error("No response from " + label + ".");
-        if (!message.tool_calls?.length) {
-          if (typeof message.content !== "string" || !message.content.trim())
-            throw Error("No answer from this model.");
-          this.unfinished = null;
-          this.remember(text, message.content);
-          let answer = message.content;
-          if (!dialogue && desktopAsText(answer)) {
-            const hint =
-              "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
-            answer += "\n\n" + (this.tr?.(hint) ?? hint);
-          }
-          this.done(answer);
+        const plan = this.head?.adopt(said);
+        if (plan) {
+          this.turn = plan.controller;
+          this.unfinished = { text: said };
           return;
         }
-        const [call, ...others] = message.tool_calls;
-        for (const each of message.tool_calls) {
-          if (dialogue || !each?.id || each.function?.name !== tool.name)
-            throw Error("Unsupported tool request.");
-          if (typeof each.id !== "string" || seen.has(each.id))
-            throw Error("Paused · Duplicate tool request.");
-          seen.add(each.id);
-        }
-        let parsed;
-        try {
-          parsed = JSON.parse(call.function.arguments);
-        } catch {
-          throw Error("Invalid tool arguments from " + label + ".");
-        }
-        let next;
-        try {
-          next = view.resolve(parsed?.steps);
-        } catch (error) {
-          if (!(error instanceof InvalidPlan)) throw error;
-          // Close-ups go wrong more often and never send input, so they
-          // don't use up the one correction for a plan that acts.
-          if (error instanceof InvalidCloseUp) {
-            if (++closeUps > maxCloseUpCorrections) throw error;
-          } else if (corrected) throw error;
-          else corrected = true;
-          // Discard even a string that looks like steps. Only a fresh
-          // tool call can supply actions, within the same round limit.
-          correctionRound = i + 1;
-          const size = box ? "one step" : `1 to ${maxSteps} steps`;
-          const reason = error.hint ? ` ${error.message}. ${error.hint}` : "";
-          messages.at(-1).content.push({
-            type: "text",
-            text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
-          });
-          continue;
-        }
-        box = next.box;
-        const steps = view.forComparison(next.steps ?? []);
-        const same = (before) => repeats(before, steps);
-        const known = past.filter(same).length;
-        const inARow =
-          (movesOn(steps) ||
-            (steps.length === 1 && steps[0].action === "click")) &&
-          past.slice(-known).every(same);
-        if (known >= (inARow ? mostInARow : mostRepeats)) {
-          this.unfinished = null;
-          this.remember(text, unsure);
-          return this.done(this.tr?.(unsure) ?? unsure);
-        }
-        const result = box
-          ? "Read only. No input sent."
-          : await view.act(next.steps);
-        if (turn.signal.aborted) return;
-        // Scrolling on is no sign of trouble. One more item in the cart is.
-        if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
-        messages.at(-1).content.splice(1);
-        messages.push(
-          message,
-          {
-            role: "tool",
-            tool_call_id: call.id,
-            content: result || "Executed",
-          },
-          ...others.map(({ id }) => ({
-            role: "tool",
-            tool_call_id: id,
-            content: oneAtATime,
-          })),
-        );
       }
-      throw Error("Paused after 20 steps.");
+      this.unfinished = { text: said };
+      await this.converse(said, message, audio, turn);
     } catch (e) {
       if (turn.signal.aborted) return;
-      this.fail(
-        e?.name === "TimeoutError" || e instanceof IncompleteResponseError
-          ? this.failure(e)
-          : e.message,
+      this.fail(this.explain(e));
+    }
+  }
+  explain(e) {
+    return e?.name === "TimeoutError" || e instanceof IncompleteResponseError
+      ? this.failure(e)
+      : e.message;
+  }
+  // Look, ask and act until there's an answer. The AI gets `message`, which can
+  // say more than `text`, the person's own words. A job began ahead of time.
+  async converse(text, message, audio, turn, job?) {
+    const { label } = this.constructor as typeof ChatCompletions;
+    const endpoint =
+      (this.constructor as typeof ChatCompletions).endpoint ?? this.endpoint;
+    const say = sayFor(this, job);
+    const answered = async (answer, remembered = answer) => {
+      await job?.held?.promise;
+      if (turn.signal.aborted) return;
+      if (job?.finish) return job.finish(answer);
+      this.unfinished = null;
+      this.remember(job?.text ?? text, remembered);
+      this.done(answer);
+    };
+    // “I meant green” about unfinished work asks for that work, not an answer.
+    const dialogue =
+      !audio &&
+      message === text &&
+      this.history.at(-1)?.content !== interrupted &&
+      conversation(text, this.history, this.preferences);
+    const messages = dialogue || [
+      { role: "system", content: instructions + "\n" + this.preferences },
+      ...this.history,
+    ];
+    const prompt = audio
+      ? {
+          type: "input_audio",
+          input_audio: { format: "wav", data: audio.split(",")[1] },
+        }
+      : { type: "text", text: message };
+    const seen = new Set();
+    const view = new View(this);
+    const past = [];
+    let box, correctionRound;
+    let corrected = false,
+      closeUps = 0;
+    for (let i = 0; i < 20; i++) {
+      // A correction keeps the original screen binding and input baseline.
+      if (i !== correctionRound && !job?.quiet) this.arm();
+      if (!dialogue && i !== correctionRound) {
+        say("Looking…");
+        const shot = await view.read(() => !turn.signal.aborted, box);
+        if (turn.signal.aborted) return;
+        const { image: url, prompt: mode } = shot;
+        const hint = aim(url, shot.hint);
+        const content = [
+          i
+            ? {
+                type: "text",
+                text: mode || "Updated screen after your actions.",
+              }
+            : prompt,
+          ...(hint ? [{ type: "text", text: hint }] : []),
+          { type: "image_url", image_url: { url } },
+        ];
+        messages.push({ role: "user", content });
+      }
+      say("Thinking…");
+      const requestSignal = AbortSignal.any([
+        turn.signal,
+        AbortSignal.timeout(90000),
+      ]);
+      const res = await this.request(endpoint, {
+        method: "POST",
+        redirect: "error",
+        signal: requestSignal,
+        headers: {
+          ...(this.key ? { Authorization: "Bearer " + this.key } : {}),
+          "Content-Type": "application/json",
+          ...(this.constructor as typeof ChatCompletions).headers,
+        },
+        body: JSON.stringify(this.payload(messages, dialogue)),
+      }).catch((e) => {
+        throw Error(this.failure(e));
+      });
+      if (!res.ok)
+        throw Error(
+          {
+            401: "Check your " + label + " API key.",
+            402: label + " needs more credits.",
+            429: label + " rate limit reached. Try again shortly.",
+          }[res.status] ||
+            label +
+              " returned " +
+              res.status +
+              // From 500 on it's the server that failed, not the request.
+              (res.status < 500 ? ". Check model availability." : "."),
+        );
+      const reply = await this.read(
+        res,
+        requestSignal,
+        (partial) => {
+          if (!turn.signal.aborted) say(partial);
+        },
+        label,
+      );
+      if (turn.signal.aborted) return;
+      if (!reply) throw Error("No response from " + label + ".");
+      if (!reply.tool_calls?.length) {
+        if (typeof reply.content !== "string" || !reply.content.trim())
+          throw Error("No answer from this model.");
+        let answer = reply.content;
+        if (!dialogue && desktopAsText(answer)) {
+          const hint =
+            "These steps came back as text and didn’t run. Choose a model that supports native tool calls.";
+          answer += "\n\n" + (this.tr?.(hint) ?? hint);
+        }
+        return answered(answer, reply.content);
+      }
+      const [call, ...others] = reply.tool_calls;
+      for (const each of reply.tool_calls) {
+        if (dialogue || !each?.id || each.function?.name !== tool.name)
+          throw Error("Unsupported tool request.");
+        if (typeof each.id !== "string" || seen.has(each.id))
+          throw Error("Paused · Duplicate tool request.");
+        seen.add(each.id);
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(call.function.arguments);
+      } catch {
+        throw Error("Invalid tool arguments from " + label + ".");
+      }
+      let next;
+      try {
+        next = view.resolve(parsed?.steps);
+      } catch (error) {
+        if (!(error instanceof InvalidPlan)) throw error;
+        // Close-ups go wrong more often and never send input, so they
+        // don't use up the one correction for a plan that acts.
+        if (error instanceof InvalidCloseUp) {
+          if (++closeUps > maxCloseUpCorrections) throw error;
+        } else if (corrected) throw error;
+        else corrected = true;
+        // Discard even a string that looks like steps. Only a fresh
+        // tool call can supply actions, within the same round limit.
+        correctionRound = i + 1;
+        const size = box ? "one step" : `1 to ${maxSteps} steps`;
+        const reason = error.hint ? ` ${error.message}. ${error.hint}` : "";
+        messages.at(-1).content.push({
+          type: "text",
+          text: `Nothing ran in your last call.${reason} Do not repeat earlier actions. Send a steps array with ${size} in the next desktop call, or answer in text if no action is needed.`,
+        });
+        continue;
+      }
+      box = next.box;
+      const steps = view.forComparison(next.steps ?? []);
+      const same = (before) => repeats(before, steps);
+      const known = past.filter(same).length;
+      const inARow =
+        (movesOn(steps) ||
+          (steps.length === 1 && steps[0].action === "click")) &&
+        past.slice(-known).every(same);
+      if (known >= (inARow ? mostInARow : mostRepeats)) {
+        return answered(this.tr?.(unsure) ?? unsure, unsure);
+      }
+      // Some of it waits until the person has finished the request.
+      await job?.gate(next.steps ?? []);
+      if (turn.signal.aborted) return;
+      const result = box
+        ? "Read only. No input sent."
+        : await view.act(next.steps);
+      if (turn.signal.aborted) return;
+      // Scrolling on is no sign of trouble. One more item in the cart is.
+      if (!view.unsent && steps.some(leavesTraces)) past.push(steps);
+      messages.at(-1).content.splice(1);
+      messages.push(
+        reply,
+        {
+          role: "tool",
+          tool_call_id: call.id,
+          content: result || "Executed",
+        },
+        ...others.map(({ id }) => ({
+          role: "tool",
+          tool_call_id: id,
+          content: oneAtATime,
+        })),
       );
     }
+    throw Error("Paused after 20 steps.");
   }
   // Services with another request format replace these two.
   payload(
@@ -411,12 +473,16 @@ class ChatCompletions {
     if (this.unfinished) this.remember(this.unfinished.text, interrupted);
     this.unfinished = null;
     this.turn?.abort();
+    this.head?.forget();
+    this.abandon();
     this.speech.reset();
     this.cancel();
   }
   close() {
     this.closed = true;
     this.turn?.abort();
+    this.head?.forget();
+    this.abandon();
     this.speech.reset();
     this.history = [];
     this.unfinished = null;

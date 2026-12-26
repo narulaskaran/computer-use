@@ -4,6 +4,7 @@ const {
   ready,
   transcribe,
 }: typeof import("./local-services") = require("./local-services");
+const { HeadStart }: typeof import("./head-start") = require("./head-start");
 const { normalizeBaseUrl, chatCompletionsPath } = require("./gateway-url");
 const {
   validModel,
@@ -43,9 +44,15 @@ class WhisperGateway extends ChatCompletions {
       (audio, signal) =>
         transcribe(audio, this.request, signal, this.language, this.tr),
       this.partial && ((text) => this.partial(text)),
-      (text) => complete(text, this.shortcuts, this.language),
+      (text) =>
+        complete(
+          this.head?.remainder(text) ?? text,
+          this.shortcuts,
+          this.language,
+        ),
       { raw: true },
     );
+    if (this.headStart) this.head = new HeadStart(this, this.speech);
   }
   voiceReady() {
     return ready("whisper", this.request);
