@@ -3,7 +3,7 @@ const {
 }: typeof import("./local-services") = require("./local-services");
 
 // The renderer sends 20 ms mono PCM16 blocks at the provider’s native rate.
-function wave(data, rate = 24000) {
+function waveBuffer(data, rate = 24000) {
   const h = Buffer.alloc(44);
   h.write("RIFF");
   h.writeUInt32LE(data.length + 36, 4);
@@ -17,7 +17,10 @@ function wave(data, rate = 24000) {
   h.writeUInt16LE(16, 34);
   h.write("data", 36);
   h.writeUInt32LE(data.length, 40);
-  return "data:audio/wav;base64," + Buffer.concat([h, data]).toString("base64");
+  return Buffer.concat([h, data]);
+}
+function wave(data, rate = 24000) {
+  return "data:audio/wav;base64," + waveBuffer(data, rate).toString("base64");
 }
 const audible = 380 ** 2;
 function power(data, ceiling = Infinity) {
@@ -33,7 +36,10 @@ function isLoud(data) {
 // no request ever seems to end. Speech always has gaps, so the quietest moments
 // of the last three seconds are the room itself.
 class Room {
-  levels = [];
+  levels = new Float64Array(150);
+  sorted = new Float64Array(150);
+  count = 0;
+  cursor = 0;
   floor = 0;
   limit = audible;
   // A single hit on a key can carry more energy than a whole vowel. When
@@ -41,10 +47,48 @@ class Room {
   // stays the same.
   loud(data, limitPeaks) {
     const level = power(data);
-    this.levels.push(level);
-    if (this.levels.length > 150) {
-      this.levels.shift();
-      this.floor = this.levels.toSorted((a, b) => a - b)[7];
+    if (this.count < 150) {
+      this.levels[this.count] = level;
+      // Insertion into sorted[0..count]
+      let lo = 0,
+        hi = this.count;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (this.sorted[mid] < level) lo = mid + 1;
+        else hi = mid;
+      }
+      if (lo < this.count) this.sorted.copyWithin(lo + 1, lo, this.count);
+      this.sorted[lo] = level;
+      this.count++;
+    } else {
+      const old = this.levels[this.cursor];
+      this.levels[this.cursor] = level;
+      this.cursor = (this.cursor + 1) % 150;
+      if (old !== level) {
+        // Remove `old` from sorted[0..150)
+        let lo = 0,
+          hi = 150;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (this.sorted[mid] < old) lo = mid + 1;
+          else hi = mid;
+        }
+        const removeAt = lo;
+        // Find insertion index for `level` in the 149 remaining elements
+        lo = 0;
+        hi = 149;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          const v = this.sorted[mid < removeAt ? mid : mid + 1];
+          if (v < level) lo = mid + 1;
+          else hi = mid;
+        }
+        if (lo < removeAt) this.sorted.copyWithin(lo + 1, lo, removeAt);
+        else if (lo > removeAt)
+          this.sorted.copyWithin(removeAt, removeAt + 1, lo + 1);
+        this.sorted[lo] = level;
+      }
+      this.floor = this.sorted[7];
       // Three times the room, but never more than clear speech, or nobody
       // could make a spoken “stop” heard. A room that is about as loud as
       // clear speech needs a little more than itself, or no request would end.
@@ -93,7 +137,11 @@ class Speech {
   declare start: () => void;
   declare submit;
   declare late;
-  declare recognize: (audio: string, signal: AbortSignal) => Promise<string>;
+  declare recognize: (
+    audio: Buffer | string,
+    signal: AbortSignal,
+  ) => Promise<string>;
+  declare rawAudio: boolean;
   declare onPartial: (text: string) => void;
   declare complete: (text: string) => boolean;
   declare pending;
@@ -131,9 +179,11 @@ class Speech {
     recognize,
     onPartial,
     complete = (_text: string) => false,
+    { raw = false } = {},
   ) {
     this.pauseBlocks = 13;
     this.recognize = recognize;
+    this.rawAudio = raw;
     this.onPartial = onPartial;
     this.complete = complete;
   }
@@ -154,7 +204,10 @@ class Speech {
     // Whisper can make up words for a clip that is only the room.
     if (!this.sound) return "";
     const started = performance.now();
-    const audio = wave(Buffer.concat(this.parts), this.rate);
+    const pcm = Buffer.concat(this.parts);
+    const audio = this.rawAudio
+      ? waveBuffer(pcm, this.rate)
+      : wave(pcm, this.rate);
     const text = await this.recognize(audio, signal);
     this.took = performance.now() - started;
     return text?.trim();
@@ -292,7 +345,10 @@ class Speech {
     // The submitted turn now owns cancellation of the local request.
     const { pending } = this;
     this.pending = null;
-    const audio = wave(Buffer.concat(this.parts), this.rate);
+    const pcm = Buffer.concat(this.parts);
+    const audio = this.rawAudio
+      ? waveBuffer(pcm, this.rate)
+      : wave(pcm, this.rate);
     if (pending) pending.brief = this.sound < briefBlocks;
     this.clear();
     if (held) {
@@ -398,4 +454,4 @@ class Speech {
     }
   }
 }
-export = { Speech, wave, isLoud, noTranscript };
+export = { Speech, wave, waveBuffer, isLoud, noTranscript };

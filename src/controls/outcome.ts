@@ -246,10 +246,21 @@ function scrollMoved(a, b, { x, y, dy, mouse }) {
   );
 }
 function scrollCheck(nativeImage) {
+  const decoded = new Map();
   function decode(frame) {
+    let entry = decoded.get(frame);
+    if (entry !== undefined) {
+      decoded.delete(frame);
+      decoded.set(frame, entry);
+      return entry;
+    }
     const image = nativeImage.createFromDataURL(frame);
-    if (image.isEmpty()) return null;
-    return { ...image.getSize(), bytes: image.toBitmap() };
+    entry = image.isEmpty()
+      ? null
+      : { ...image.getSize(), bytes: image.toBitmap() };
+    decoded.set(frame, entry);
+    if (decoded.size > 4) decoded.delete(decoded.keys().next().value);
+    return entry;
   }
   return (before, after, at) => scrollMoved(decode(before), decode(after), at);
 }

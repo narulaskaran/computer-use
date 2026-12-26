@@ -60,6 +60,20 @@ for (const name of [
   copy(name, bundle + "/" + name);
 process.chdir(bundle);
 install("--omit=dev");
+// Match package.json's build.win.files exclusions for non-Windows native libs.
+fs.rmSync("node_modules/@tesseract.js-data/eng/4.0.0", {
+  recursive: true,
+  force: true,
+});
+if (fs.existsSync("node_modules/@koromix")) {
+  for (const name of fs.readdirSync("node_modules/@koromix")) {
+    if (/^koffi-(?:darwin|linux)-/.test(name))
+      fs.rmSync(path.join("node_modules/@koromix", name), {
+        recursive: true,
+        force: true,
+      });
+  }
+}
 require("./speech.cjs")(out);
 fs.writeFileSync(
   "package.json",

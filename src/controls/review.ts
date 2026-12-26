@@ -48,28 +48,47 @@ function around({ width, height }, { x, y }, patch) {
     height: h,
   };
 }
-function region(frame, step, marker?, area?) {
+// Cache the last few decoded frames so repeated patch/text/movement checks
+// against the same screenshot don't re-decode a 1440px JPEG on the main thread.
+const decoded = new Map<
+  string,
+  { image: Electron.NativeImage; size: { width: number; height: number } }
+>();
+function decode(frame: string) {
+  let entry = decoded.get(frame);
+  if (entry) {
+    decoded.delete(frame);
+    decoded.set(frame, entry);
+    return entry;
+  }
   const image = nativeImage.createFromDataURL(frame);
-  const { width, height } = image.getSize();
+  entry = { image, size: image.getSize() };
+  decoded.set(frame, entry);
+  if (decoded.size > 6) decoded.delete(decoded.keys().next().value);
+  return entry;
+}
+function region(frame, step, marker?, area?) {
+  const { image, size } = decode(frame);
+  const { width, height } = size;
   if (!width || !height) throw Error("Cannot check the current screen.");
-  const place = placeOf({ width, height }, step, area);
-  if (!place) return image;
+  const place = placeOf(size, step, area);
+  if (!place) return { crop: image, full: size };
   if (marker) {
     marker.x =
       Math.min(width - 1, Math.round((step.x * width) / 1000)) - place.x;
     marker.y =
       Math.min(height - 1, Math.round((step.y * height) / 1000)) - place.y;
   }
-  return image.crop(place);
+  return { crop: image.crop(place), full: size };
 }
 // A text box is small, so it gets what a click's patch gets.
 const few = 78;
 const pill = { width: 92, height: 52 };
 function patchMatches(old, current, step, area, win?) {
   if (!old || !current) return false;
-  if (old === current) return !nativeImage.createFromDataURL(old).isEmpty();
-  const a = region(old, step, null, area),
-    b = region(current, step, null, area);
+  if (old === current) return !decode(old).image.isEmpty();
+  const { crop: a, full } = region(old, step, null, area),
+    { crop: b } = region(current, step, null, area);
   const size = a.getSize(),
     other = b.getSize();
   if (size.width !== other.width || size.height !== other.height) return false;
@@ -78,7 +97,6 @@ function patchMatches(old, current, step, area, win?) {
   if (!first.length || first.length !== second.length) return false;
   let covered: (i: number) => boolean = () => false;
   if (win) {
-    const full = nativeImage.createFromDataURL(old).getSize();
     const at = placeOf(full, step, area) || { x: 0, y: 0 };
     const w = (pill.width * full.width) / win.width,
       h = (pill.height * full.height) / win.height;
@@ -126,8 +144,8 @@ function movement(step, area, box) {
   const moved = new Set();
   const pixels = (frame) => {
     if (!frame) return null;
-    const image = nativeImage.createFromDataURL(frame);
-    const { width, height } = image.getSize();
+    const { image, size: dims } = decode(frame);
+    const { width, height } = dims;
     if (!width || !height) return null;
     if (!size) {
       size = { width, height };
@@ -224,12 +242,11 @@ function leftText(old, current, area, text) {
   // Signs such as a dash can be as thin as a line.
   const thin = !/[\p{L}\p{N}]/u.test(text);
   if (thin && !patchMatches(old, current, step, area)) return true;
-  const a = region(old, step, null, area),
-    b = region(current, step, null, area);
+  const { crop: a, full } = region(old, step, null, area),
+    { crop: b } = region(current, step, null, area);
   const { width, height } = a.getSize(),
     other = b.getSize();
   if (width !== other.width || height !== other.height) return false;
-  const full = nativeImage.createFromDataURL(old).getSize();
   const y = (area.y * full.height) / 1000 - placeOf(full, step, area).y,
     h = (area.h * full.height) / 1000;
   const trim = thin ? -edge : Math.min(3, Math.floor(h * 0.15));
@@ -261,17 +278,17 @@ const settle = 400;
 function pictureOf(step, frame, item) {
   if (step.action.includes("click")) {
     const marker: { x?: number; y?: number; w?: number; h?: number } = {};
-    const picture = region(frame, step, marker).toDataURL();
+    const { crop, full } = region(frame, step, marker);
+    const picture = crop.toDataURL();
     // Ring the whole control when its size is known.
     if (item) {
-      const size = nativeImage.createFromDataURL(frame).getSize();
-      marker.w = (item.w * size.width) / 1000 || 0;
-      marker.h = (item.h * size.height) / 1000 || 0;
+      marker.w = (item.w * full.width) / 1000 || 0;
+      marker.h = (item.h * full.height) / 1000 || 0;
     }
     return { picture, marker };
   }
   if (step.action !== "copy_region") return {};
-  const image = region(frame, step),
+  const { crop: image } = region(frame, step),
     size = image.getSize();
   const picture = image
     .crop({

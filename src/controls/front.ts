@@ -13,20 +13,25 @@ function mac() {
   const number = lib.func("objc_msgSend", "int", ["void *", "void *"]);
   const pid = name("processIdentifier");
   const bundle = name("bundleURL");
+  const frontmost = name("frontmostApplication");
+  const bundleId = name("bundleIdentifier");
+  const localized = name("localizedName");
+  const lastComponent = name("lastPathComponent");
+  const utf8 = name("UTF8String");
   const workspace = send(find("NSWorkspace"), name("sharedWorkspace"));
-  const string = (object, key) => {
-    const value = object && send(object, name(key));
-    return (value && text(value, name("UTF8String"))) || "";
+  const string = (object, sel) => {
+    const value = object && send(object, sel);
+    return (value && text(value, utf8)) || "";
   };
   return () => {
-    const app = send(workspace, name("frontmostApplication"));
-    const id = string(app, "bundleIdentifier");
+    const app = send(workspace, frontmost);
+    const id = string(app, bundleId);
     return id
       ? {
           id,
-          name: string(app, "localizedName"),
+          name: string(app, localized),
           // The name on disk, which is the same in every language.
-          file: string(send(app, bundle), "lastPathComponent"),
+          file: string(send(app, bundle), lastComponent),
           pid: number(app, pid),
         }
       : null;
@@ -45,15 +50,17 @@ function windows() {
   const image = kernel.func(
     "int QueryFullProcessImageNameW(void *, uint32_t, void *, _Inout_ uint32_t *)",
   );
+  const path = Buffer.alloc(2048);
+  const pid = [0];
+  const size = [1024];
   return () => {
-    const pid = [0];
+    pid[0] = 0;
     const window = active();
     if (!window || !owner(window, pid) || !pid[0]) return null;
     const process = open(0x1000, 0, pid[0]);
     if (!process) return null;
     try {
-      const path = Buffer.alloc(2048);
-      const size = [1024];
+      size[0] = 1024;
       if (!image(process, 0, path, size)) return null;
       const id = path
         .toString("utf16le", 0, size[0] * 2)
@@ -147,9 +154,9 @@ function frontApp(platform = process.platform) {
 //
 // macOS only lets the app in front pass that on. After two quick clicks it can
 // take Opensky for another one, so `insist` asks the way a screen reader does.
-function bringForward(pid, insist) {
+let forwarder, insister;
+function createForwarder() {
   const ffi = require("koffi");
-  if (insist) return insistForward(ffi, pid);
   const lib = ffi.load("/usr/lib/libobjc.A.dylib");
   const find = lib.func("void *objc_getClass(const char *)");
   const name = lib.func("void *sel_registerName(const char *)");
@@ -159,14 +166,16 @@ function bringForward(pid, insist) {
     "void *",
     "uint64_t",
   ]);
-  const app = get(
-    find("NSRunningApplication"),
-    name("runningApplicationWithProcessIdentifier:"),
-    pid,
-  );
-  return !!app && activate(app, name("activateWithOptions:"), 0);
+  const runningApp = find("NSRunningApplication");
+  const byPid = name("runningApplicationWithProcessIdentifier:");
+  const withOptions = name("activateWithOptions:");
+  return (pid) => {
+    const app = get(runningApp, byPid, pid);
+    return !!app && activate(app, withOptions, 0);
+  };
 }
-function insistForward(ffi, pid) {
+function createInsister() {
+  const ffi = require("koffi");
   const lib = ffi.load(
     "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
   );
@@ -180,16 +189,21 @@ function insistForward(ffi, pid) {
     "void *CFStringCreateWithCString(void *, const char *, uint32_t)",
   );
   const yes = ffi.decode(lib.symbol("kCFBooleanTrue", "void *"), "void *");
-  const app = create(pid);
-  if (!app) return false;
   const key = text(null, "AXFrontmost", 0x08000100);
-  try {
-    limit(app, 0.25);
-    return set(app, key, yes) === 0;
-  } finally {
-    release(key);
-    release(app);
-  }
+  return (pid) => {
+    const app = create(pid);
+    if (!app) return false;
+    try {
+      limit(app, 0.25);
+      return set(app, key, yes) === 0;
+    } finally {
+      release(app);
+    }
+  };
+}
+function bringForward(pid, insist) {
+  if (insist) return (insister ??= createInsister())(pid);
+  return (forwarder ??= createForwarder())(pid);
 }
 class LastApp {
   declare read;

@@ -80,14 +80,14 @@ async function systemShortcuts(run = promisify(execFile)) {
   }
   return list;
 }
-async function conflict(value, platform = process.platform, run) {
+async function conflict(value, platform = process.platform, run, list?) {
   if (platform !== "darwin") return null;
   const parsed = parse(value, platform);
   const code = codes[parsed?.key];
   if (code === undefined) return null;
   const mask = parsed.keys.reduce((sum, k) => sum | flags[k], 0);
   const all = flags.Shift | flags.Control | flags.Alt | flags.Command;
-  for (const [id, entry] of await systemShortcuts(run))
+  for (const [id, entry] of await (list ?? systemShortcuts(run)))
     if (entry.code === code && (entry.flags & all) === mask)
       return owners[id] || "system";
   return null;
@@ -121,9 +121,12 @@ class Hotkey {
   }
   async start(saved) {
     const wanted = parse(saved, this.platform) ? [saved] : [];
+    let shortcuts;
     for (const value of [...new Set([...wanted, ...standards])]) {
-      if (value !== saved && (await conflict(value, this.platform, this.run)))
-        continue;
+      if (value !== saved) {
+        if (this.platform === "darwin") shortcuts ??= systemShortcuts(this.run);
+        if (await conflict(value, this.platform, this.run, shortcuts)) continue;
+      }
       if (this.register(value)) {
         this.current = value;
         // Say so when the keys they picked stopped being available.
