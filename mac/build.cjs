@@ -72,6 +72,9 @@ for (const name of [
 process.env.CSC_IDENTITY_AUTO_DISCOVERY = "false";
 exec("node_modules/.bin/electron-builder", "--dir", "--arm64");
 const bundle = "dist/mac-arm64/Opensky.app";
+const gmail = bundle + "/Contents/MacOS/gmail-selection";
+exec("xcrun", "swiftc", "-O", path.join(src, "mac/gmail.swift"), "-o", gmail);
+exec("codesign", "--force", "--timestamp=none", "--sign", signer, gmail);
 exec(
   "codesign",
   "--force",

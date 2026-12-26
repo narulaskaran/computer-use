@@ -4136,6 +4136,27 @@ function startDesktop() {
       await (moved ??= ready());
       check();
     };
+    if (mac && app.isPackaged && reviewMode() !== "all" && !lesson) {
+      const gmail: typeof import("./gmail.cjs") = require("./gmail.cjs");
+      const slug = gmail.repository(text);
+      if (slug) {
+        await aside();
+        const browser = frontApp();
+        if (browser?.id === "com.brave.Browser") {
+          const result = await gmail.selectRepository(
+            path.join(process.resourcesPath, "../MacOS/gmail-selection"),
+            slug,
+            browser.pid,
+            signal,
+          );
+          check();
+          if (result) {
+            acted = true;
+            return result;
+          }
+        }
+      }
+    }
     const router: typeof import("./router.cjs") = require("./router.cjs");
     return router.route(text, {
       signal,
