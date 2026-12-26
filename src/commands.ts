@@ -392,6 +392,16 @@ class InvalidPosition extends InvalidPlan {
   }
 }
 class InvalidStepCount extends InvalidPlan {}
+// A highlight only decorates an answer. An unreadable one is never drawn, and
+// shouldn't cost the person the rest of the request.
+class InvalidMark extends InvalidPlan {
+  constructor(message) {
+    super(
+      message,
+      "A box or line needs x, y, w and h from 0 to 1000, with w and h above 0 and all of it inside the image. You can also leave it out.",
+    );
+  }
+}
 // A close-up only reads the screen, so asking for it wrongly is always safe to
 // correct. So is a step on a close-up that was refused before it ran.
 class InvalidCloseUp extends InvalidPlan {}
@@ -456,9 +466,49 @@ function modelSteps(steps, client, binding) {
     throw Error("Unsupported action");
   return steps;
 }
+// Some models garble the names of optional fields, so they have to fill in every
+// field of every step. Keep only what the action uses. Otherwise the filler
+// would, for example, move the pointer to the corner before typing.
+const place = ["x", "y"],
+  area = [...place, "w", "h"];
+const fields = {
+  open: ["text"],
+  type: ["text"],
+  press: ["text"],
+  move: place,
+  click: place,
+  double_click: place,
+  right_click: place,
+  scroll: [...place, "dy"],
+  label: [...place, "text"],
+  box: [...area, "text"],
+  line: [...area, "text"],
+  copy_region: area,
+  zoom: area,
+  record: ["seconds"],
+  wait: [],
+  click_control: ["ref"],
+};
+function withoutFiller(steps) {
+  if (!Array.isArray(steps)) return steps;
+  return steps.map((step) => {
+    if (!Object.hasOwn(fields, step?.action ?? "")) return step;
+    const used = ["action", "effect", ...fields[step.action]];
+    const kept = Object.fromEntries(
+      Object.entries(step).filter(([name]) => used.includes(name)),
+    );
+    // Without a place, scroll where the pointer is.
+    if (step.action === "scroll" && step.x === 0 && step.y === 0) {
+      delete kept.x;
+      delete kept.y;
+    }
+    return kept;
+  });
+}
 function modelTool(client, zoomInstructions = "") {
   const refs = supportsReferences(client);
-  if (!refs && !zoomInstructions) return tool;
+  const fillsEveryField = client?.fillsEveryField?.() === true;
+  if (!refs && !zoomInstructions && !fillsEveryField) return tool;
   const { steps } = tool.parameters.properties;
   const { action } = steps.items.properties;
   const properties: typeof steps.items.properties & {
@@ -482,7 +532,14 @@ function modelTool(client, zoomInstructions = "") {
     parameters: {
       ...tool.parameters,
       properties: {
-        steps: { ...steps, items: { ...steps.items, properties } },
+        steps: {
+          ...steps,
+          items: {
+            ...steps.items,
+            ...(fillsEveryField ? { required: Object.keys(properties) } : {}),
+            properties,
+          },
+        },
       },
     },
   };
@@ -536,7 +593,9 @@ function validate(steps) {
       y != null
     ) {
       if (![x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1000))
-        throw new InvalidPosition("Invalid position");
+        throw new (["box", "line"].includes(a) ? InvalidMark : InvalidPosition)(
+          "Invalid position",
+        );
     }
     if (
       ["box", "line", "copy_region"].includes(a) &&
@@ -546,6 +605,7 @@ function validate(steps) {
     ) {
       if (a === "copy_region" && (w == null || h == null))
         throw new InvalidPosition("Invalid region");
+      if (a !== "copy_region") throw new InvalidMark("Invalid region");
       throw new InvalidPlan(
         "Invalid region",
         "Give x, y, w and h from 0 to 1000, with w and h above 0 and the whole region inside the image.",
@@ -576,6 +636,7 @@ export = {
   InvalidPlan,
   InvalidPosition,
   InvalidStepCount,
+  InvalidMark,
   InvalidCloseUp,
   InvalidEffect,
   UnsupportedCommand,
@@ -588,6 +649,7 @@ export = {
   referenceStep,
   modelSteps,
   modelTool,
+  withoutFiller,
   validate,
   validateModel,
   tool,
