@@ -227,13 +227,13 @@ class ChatCompletions {
           this.done(result || "Done · " + text);
           return;
         }
-        if (this.point && (await this.point(text))) {
-          if (!turn.signal.aborted) this.done("Marked");
-          return;
-        }
+        const quick = this.point && (await this.point(text, message));
         if (turn.signal.aborted) return;
+        if (quick && !quick.message) return this.done(quick.answer ?? "Marked");
+        // Whoever goes on from here has to know what was done already.
+        if (quick) message = quick.message;
         audio = null;
-        const plan = this.head?.adopt(said);
+        const plan = !quick && this.head?.adopt(said);
         if (plan) {
           this.turn = plan.controller;
           this.unfinished = { text: said };

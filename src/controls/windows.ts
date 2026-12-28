@@ -41,6 +41,18 @@ function item(value) {
   };
 }
 
+// The rest is checked where it's used. A list that isn't one means nothing.
+const textRow = (value) =>
+  value && {
+    role: value.role,
+    name: value.name,
+    ...(value.value != null && { value: value.value }),
+    ...(value.focus === true && { focus: true }),
+    x: value.x,
+    y: value.y,
+    width: value.width,
+    height: value.height,
+  };
 function snapshotData(value, named) {
   if (
     !token(value?.window) ||
@@ -50,10 +62,19 @@ function snapshotData(value, named) {
   )
     return null;
   const controls = value.controls.map(item).filter(Boolean);
+  // A name that isn't fit for a button can still be read as words.
+  const words =
+    Array.isArray(value.text) &&
+    value.controls
+      .filter((control) => control?.name && !cleanName(control.name))
+      .map((control) => ({ ...control, role: "text" }));
   if (new Set(controls.map((c) => c.id)).size !== controls.length) return null;
   return {
     window: value.window,
     controls,
+    ...(Array.isArray(value.text) && {
+      text: [...value.text, ...words].map(textRow).filter(Boolean),
+    }),
     ...(value.truncated && { truncated: true }),
   };
 }
@@ -126,6 +147,7 @@ function createAdapter(
       // Keep UIA walks on the warm helper instead of cold-starting a CLR
       // process per snapshot. A separate display still uses a point-bound
       // one-shot lookup.
+      if (options?.text) return names?.text(signal) ?? Promise.resolve(null);
       if (names && !options?.at)
         return names.snapshot(signal, options?.named === true);
       if (options?.named === true) request.named = true;
@@ -379,7 +401,8 @@ function createKeys(
         helper = undefined;
         return resolve(null);
       }
-      current.named = request.named === true;
+      // Both can be long.
+      current.named = request.named === true || request.text === true;
       current.walk = request.walk === true;
       const id = ++count;
       // A helper that never answers is stuck, so it goes. The first answer can
@@ -392,7 +415,9 @@ function createKeys(
       // A partially read map is never usable. Stop the slow walk as soon
       // as its owner cancels so it cannot delay a subsequent request.
       const abort = () =>
-        request.named || request.walk ? close(current) : resolve(null);
+        request.named || request.walk || request.text
+          ? close(current)
+          : resolve(null);
       current.waiting.set(id, (value) => {
         clearTimeout(stuck);
         current.waiting.delete(id);
@@ -435,6 +460,11 @@ function createKeys(
         signal,
       );
       return signal?.aborted ? null : snapshotData(reply?.view, named);
+    },
+    // The words in the window too.
+    async text(signal) {
+      const reply = await ask({ self: process.pid, text: true }, signal);
+      return signal?.aborted ? null : snapshotData(reply?.view, true);
     },
     // Only use an already running helper. A failed probe is final.
     probe(request, signal) {

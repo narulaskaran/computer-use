@@ -672,3 +672,47 @@ test("macOS raises only this app's own window on the chosen screen", (t) => {
   assert.equal(ax.raise({ pid, area, signal: { aborted: true } }), false);
   assert.deepEqual(ax.performed, []);
 });
+
+test("Mac words are read only when asked for, and never from a password box", async (t) => {
+  const ax = fixture(t);
+  const long = "Deb Okafor ".repeat(12).trim();
+  ax.add({ AXRole: "AXStaticText", AXTitle: null, AXValue: "Total $42" });
+  ax.add({
+    AXRole: "AXTextField",
+    AXTitle: null,
+    AXPlaceholderValue: "City",
+    AXValue: "Paris",
+    AXFocused: true,
+  });
+  ax.add({
+    AXRole: "AXTextField",
+    AXSubrole: "AXSecureTextField",
+    AXValue: "hunter2",
+  });
+  ax.add({ AXTitle: long });
+  const plain = ax.snapshot();
+  assert.equal(plain.text, undefined);
+  assert.doesNotMatch(JSON.stringify(plain), /Paris|Total/);
+  assert(!ax.reads.some(({ keys }) => keys.includes("AXPlaceholderValue")));
+  const hits = ax.hits.length;
+  const { controls, text } = ax.snapshot({ text: true });
+  // A whole page is read without a hit test. The chosen button still gets one.
+  assert.equal(ax.hits.length, hits);
+  assert.deepEqual(
+    controls.map((c) => c.name),
+    ["Save"],
+  );
+  assert.deepEqual(
+    text.map(({ role, name, value, focus }) => [role, name, value, focus]),
+    [
+      ["text", "Total $42", undefined, undefined],
+      ["textbox", "City", "Paris", true],
+      ["text", long, undefined, undefined],
+    ],
+  );
+  assert.equal(target(ax).control.id, controls[0].id);
+  ax.snapshot({ text: true });
+  ax.overlay = { ...ax.button };
+  const { window } = ax.snapshot({ text: true });
+  assert.equal(ax.matches({ window, control: controls[0] }), false);
+});

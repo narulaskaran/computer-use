@@ -11,6 +11,7 @@ const options = {
   autoListen: flag,
   localVoice: flag,
   headStart: flag,
+  textFirst: flag,
   slow: flag,
   shareControls: flag,
   oneWindow: flag,

@@ -32,6 +32,13 @@ public sealed class ControlInfo {
   }
 }
 
+// Words, or a box to type in. Only read when the request asks for them.
+public sealed class TextInfo {
+  public string role, name, value;
+  public bool focus;
+  public double x, y, width, height;
+}
+
 public sealed class Place {
   public string id;
   public double x, y, width, height;
@@ -70,6 +77,7 @@ public sealed class ActiveWindow {
 
   public string window;
   public List<ControlInfo> controls = new List<ControlInfo>();
+  public List<TextInfo> text;
   public bool truncated;
   public bool pointerOnly;
   readonly IntPtr handle;
@@ -194,17 +202,19 @@ public sealed class ActiveWindow {
   }
 
   // Ignore UIA defaults. A missing pattern must never look like "off".
-  static bool? State(AutomationElement element, string role) {
+  static bool? State(AutomationElement element, string role, bool cached = false) {
+    Func<AutomationProperty, object> get = property => cached ?
+      element.GetCachedPropertyValue(property, true) : element.GetCurrentPropertyValue(property, true);
     if (role == "checkbox" || role == "switch") {
-      var value = element.GetCurrentPropertyValue(TogglePattern.ToggleStateProperty, true);
+      var value = get(TogglePattern.ToggleStateProperty);
       if (value is ToggleState) {
         if ((ToggleState)value == ToggleState.On) return true;
         if ((ToggleState)value == ToggleState.Off) return false;
       }
     } else if (role == "radio" || role == "tab") {
-      return element.GetCurrentPropertyValue(SelectionItemPattern.IsSelectedProperty, true) as bool?;
+      return get(SelectionItemPattern.IsSelectedProperty) as bool?;
     } else if (role == "menuitem") {
-      var value = element.GetCurrentPropertyValue(ExpandCollapsePattern.ExpandCollapseStateProperty, true);
+      var value = get(ExpandCollapsePattern.ExpandCollapseStateProperty);
       if (value is ExpandCollapseState) {
         if ((ExpandCollapseState)value == ExpandCollapseState.Expanded) return true;
         if ((ExpandCollapseState)value == ExpandCollapseState.Collapsed) return false;
@@ -260,6 +270,67 @@ public sealed class ActiveWindow {
       }
       if (Done(named)) return;
       node = walker.GetNextSibling(node, cache);
+    }
+  }
+
+  static string Short(string words, int most) {
+    return words == null ? "" : words.Length > most ? words.Substring(0, most) : words;
+  }
+
+  // Everything readable in one question, since asking a page about one element
+  // at a time takes seconds. Password boxes are left out, with all they contain.
+  // A control isn't hit-tested here. Probe does that right before a click.
+  public void ReadAll() {
+    text = new List<TextInfo>();
+    var all = new CacheRequest { TreeFilter = Automation.ControlViewCondition };
+    foreach (var property in new AutomationProperty[] {
+      AutomationElement.NameProperty, AutomationElement.ControlTypeProperty,
+      AutomationElement.ProcessIdProperty, AutomationElement.RuntimeIdProperty,
+      AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty,
+      AutomationElement.IsEnabledProperty, AutomationElement.BoundingRectangleProperty,
+      AutomationElement.HasKeyboardFocusProperty, AutomationElement.IsTogglePatternAvailableProperty,
+      ValuePattern.ValueProperty, ValuePattern.IsReadOnlyProperty,
+      TogglePattern.ToggleStateProperty, SelectionItemPattern.IsSelectedProperty,
+      ExpandCollapsePattern.ExpandCollapseStateProperty
+    }) all.Add(property);
+    AutomationElementCollection found;
+    using (all.Activate())
+      found = root.FindAll(TreeScope.Descendants, new AndCondition(
+        new PropertyCondition(AutomationElement.IsOffscreenProperty, false),
+        new PropertyCondition(AutomationElement.IsPasswordProperty, false)));
+    foreach (AutomationElement element in found) {
+      if (controls.Count >= 400 || text.Count >= 600) { truncated = true; break; }
+      var info = element.Cached;
+      var box = info.BoundingRectangle;
+      if (info.ProcessId <= 0 || info.ProcessId == self || info.IsPassword || info.IsOffscreen ||
+          box.IsEmpty || box.Width < 1 || box.Height < 1) continue;
+      var type = info.ControlType;
+      string name = info.Name;
+      string role = Role(type);
+      if (role != null) {
+        if (!info.IsEnabled || String.IsNullOrWhiteSpace(name)) continue;
+        if (name.Length <= 96) {
+          if (role == "button" && (bool)element.GetCachedPropertyValue(AutomationElement.IsTogglePatternAvailableProperty))
+            role = "switch";
+          controls.Add(new ControlInfo {
+            id = Identity(element, info.ProcessId.ToString()), role = role, name = name,
+            state = State(element, role, true),
+            x = box.X, y = box.Y, width = box.Width, height = box.Height
+          });
+          continue;
+        }
+      }
+      bool field = role == null && info.IsEnabled && (type == ControlType.Edit || type == ControlType.ComboBox ||
+        (type == ControlType.Document &&
+          Object.Equals(element.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true), false)));
+      if (!field && role == null && type != ControlType.Text) continue;
+      if (!field && String.IsNullOrWhiteSpace(name)) continue;
+      text.Add(new TextInfo {
+        role = field ? "textbox" : "text", name = Short(name, 1000),
+        value = field ? Short(element.GetCachedPropertyValue(ValuePattern.ValueProperty, true) as string, 1000) : null,
+        focus = field && info.HasKeyboardFocus,
+        x = box.X, y = box.Y, width = box.Width, height = box.Height
+      });
     }
   }
 
@@ -344,7 +415,11 @@ public static class Helper {
       var reply = new Dictionary<string, object> { { "id", Get(request, "id") }, { "focus", null } };
       try {
         bool named = Flag(request, "named");
-        if ((named || Flag(request, "walk")) && self != 0) {
+        if (Flag(request, "text") && self != 0) {
+          var view = new ActiveWindow(self);
+          view.ReadAll();
+          if (view.Active()) reply["view"] = view;
+        } else if ((named || Flag(request, "walk")) && self != 0) {
           // Never cache a previous walk. Only the process is reused.
           var view = new ActiveWindow(self);
           view.Walk(named);

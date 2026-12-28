@@ -94,9 +94,9 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   stub("../app/providers", {
     takeProviderEnvironment: () => ({}),
     availableKey: () => "chatgpt",
-    readKey: () => "",
+    readKey: () => options.key ?? "",
     modelSettings: () => ({}),
-    reviewLevel: () => "all",
+    reviewLevel: () => options.review ?? "all",
     slots: {},
   });
   stub("../app/codex", { Subscription: Client });
@@ -141,6 +141,7 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
       bar=fakeBar;
       visibility={park(){},restore(){}};
       if (!fakeBar.options.media) guard.read=async()=>"same";
+      if (fakeBar.options.config) config = fakeBar.options.config;
       if (fakeBar.options.foreground || fakeBar.options.frontWindow) {
         config = { oneWindow:true, reviewMode:"all", shareControls:true };
         if (fakeBar.options.foreground) windowOnly.foreground = fakeBar.options.foreground;
@@ -199,6 +200,119 @@ function loadCommand(t, Client, driver = {}, cursor, options = {}) {
   submit.stop = () => ipcMain.emit("stop", {});
   return submit;
 }
+
+test("words on the screen can finish a request, or say how far they got", async (t) => {
+  const asked = [],
+    did = [],
+    requests = [];
+  class Client {
+    constructor(_, callbacks) {
+      this.interrupt = callbacks.cancel;
+    }
+    async ask(text) {
+      asked.push(text);
+    }
+    fail(message) {
+      assert.fail(message);
+    }
+    close() {}
+  }
+  const button = (name, x) => ({
+    id: name,
+    role: "button",
+    name,
+    x,
+    y: 400,
+    width: 100,
+    height: 40,
+  });
+  const field = { role: "textbox", x: 100, y: 200, width: 200, height: 40 };
+  let value = "",
+    at = { x: 0, y: 0 };
+  const sure = (choice) => ({ choice, probabilities: { [choice]: 1 } });
+  const decisions = [
+    { next: sure("several"), on: sure("none"), last: { noul: 0 } },
+    { asked: { noul: 1 } },
+    { next: sure("click"), on: sure("e2"), last: { noul: 0 } },
+    { next: sure("look"), on: sure("none"), last: { noul: 0 } },
+  ];
+  const plan = {
+    steps: [
+      { do: "fill", id: "e1", text: "Paris" },
+      { do: "click", id: "e2", text: "" },
+    ],
+    complete: true,
+    answer: "",
+  };
+  const bad = { steps: [], complete: false, answer: "" };
+  const plans = [plan, bad, bad];
+  t.mock.method(globalThis, "fetch", async (url, { body, headers }) => {
+    assert.equal(headers.Authorization, "Bearer sample");
+    requests.push(JSON.parse(body));
+    return Response.json(
+      url.endsWith("/decisions")
+        ? { answers: decisions.shift() }
+        : {
+            choices: [{ message: { content: JSON.stringify(plans.shift()) } }],
+          },
+    );
+  });
+  const config = { textFirst: true };
+  const submit = loadCommand(
+    t,
+    Client,
+    {
+      active: () => "editor",
+      typing: () => false,
+      move: (x, y) => (at = { x, y }),
+      click: () => did.push("click"),
+      type: (text) => {
+        value += [text].flat().join("");
+        did.push("type");
+      },
+    },
+    () => at,
+    {
+      platform: "darwin",
+      key: "sample",
+      review: "never",
+      config,
+      approve: async () => true,
+      // Every input shows.
+      media: () => "picture " + did.length,
+      access: {
+        close() {},
+        run: async (method, options) => {
+          if (method === "press") return !!did.push("press");
+          if (method !== "snapshot") return true;
+          return {
+            window: "w",
+            controls: [button("Save", 100), button("Close", 300)],
+            ...(options.text && { text: [{ ...field, name: "City", value }] }),
+          };
+        },
+      },
+    },
+  );
+  t.after(submit.stop);
+  await submit({}, "Put Paris in the city box and save it");
+  assert.equal(value, "Paris");
+  assert.deepEqual(did, ["click", "type", "press"]);
+  assert.equal(submit.last().text, "Done");
+  assert.deepEqual(asked, []);
+  assert(requests.every((r) => r.provider.zdr));
+
+  await submit({}, "Save it and make the picture brighter");
+  assert.match(asked[0], /The user said: “Save it and make the picture/);
+  assert.match(asked[0], /Already done: clicked button "Save"/);
+
+  // Off means that nothing on the screen goes anywhere new.
+  config.textFirst = false;
+  const { length } = requests;
+  await submit({}, "Save it and close the other thing");
+  assert.equal(requests.length, length);
+  assert.equal(asked[1], "Save it and close the other thing");
+});
 
 test("a late typed command failure cannot stop its replacement", async (t) => {
   const attempts = [];

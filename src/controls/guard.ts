@@ -1,6 +1,7 @@
 const { setTimeout: wait } = require("node:timers/promises");
 const {
   controlMap,
+  screenRows,
   hints,
   hit,
   center,
@@ -432,6 +433,27 @@ class Guard {
   // kind of search, never the requested words, goes to the desktop helper.
   map({ at = this.backgroundAnchor, named = false } = {}) {
     const bounds = this.bounds();
+    return this.look(bounds, { at, named }).then((s) => {
+      const items = bounds ? controlMap(s, bounds, named) : [];
+      if (at) for (const item of items) item.target.at = at;
+      return items;
+    });
+  }
+  // The words and boxes in the window with the keyboard too, or null if they
+  // can't be read. Only for somebody who turned that on.
+  async page() {
+    if (this.scope?.active || this.backgroundAnchor) return null;
+    const bounds = this.bounds();
+    if (!bounds || (this.multiple() && (await this.otherScreen()) !== false))
+      return null;
+    this.signal.throwIfAborted();
+    const found = await this.look(bounds, { text: true });
+    return found && screenRows(found, bounds);
+  }
+  look(
+    bounds,
+    { at, named = false, text }: { at?: any; named?: boolean; text?: boolean },
+  ) {
     const { signal } = this;
     const snapshot = (async () => {
       if (!bounds) return null;
@@ -449,7 +471,11 @@ class Guard {
         await this.scope.verify();
         signal.throwIfAborted();
       }
-      const found = await this.access.run("snapshot", { at, named });
+      const found = await this.access.run("snapshot", {
+        at,
+        named,
+        ...(text && { text }),
+      });
       if (
         signal.aborted ||
         (this.scope?.active && !(await this.scope.snapshot(found)))
@@ -467,11 +493,7 @@ class Guard {
       (s) => s?.window || "",
       () => "",
     );
-    return snapshot.then((s) => {
-      const items = bounds ? controlMap(s, bounds, named) : [];
-      if (at) for (const item of items) item.target.at = at;
-      return items;
-    });
+    return snapshot;
   }
   // Whether the window with the keyboard is on another screen. True only if none
   // of it is on the shared one. Null if that isn't clear, and then nothing may
@@ -620,6 +642,22 @@ class Guard {
     if (!frame || hit([item], item.x, item.y) !== item)
       stale("select: picture");
     this.observation = { frame, map: [item] };
+  }
+  // The same for a place that was only read as words, such as a text box. The
+  // picture still has to match, and the keys have to go where they went.
+  async place() {
+    this.capture = null;
+    const { signal } = this;
+    const hands = this.hands();
+    const frame = await this.read();
+    signal.throwIfAborted();
+    if (!frame) stale("place: picture");
+    this.saw(frame, hands);
+    this.observation = {
+      frame,
+      map: [],
+      focus: this.sights.get(frame) ?? null,
+    };
   }
   async point(text, language) {
     const target = pointTarget(text, language);

@@ -36,6 +36,31 @@ test("null or non-JSON gateway responses report clean provider errors", async ()
   assert.equal(errors[1], "Invalid response from Custom gateway.");
 });
 
+test("whoever sees the screen hears what the words alone already did", async () => {
+  const sent = [],
+    answers = [];
+  const client = makeClient(async (_, { body }) => {
+    sent.push(JSON.parse(body).messages.at(-1).content[0].text);
+    return Response.json({ choices: [{ message: { content: "Done" } }] });
+  }, []);
+  client.done = (text) => answers.push(text);
+  client.speech.recognize = () => {};
+  client.speech.transcript = async () => "Move the apple";
+  client.point = async (text, message) => {
+    assert.deepEqual([text, message], ["Move the apple", "Move the apple"]);
+    return { message: "Already done: opened the basket." };
+  };
+  await client.ask(null, "data:audio/wav;base64,AA==");
+  assert.deepEqual(sent, ["Already done: opened the basket."]);
+  // A whole answer needs neither a picture nor the AI.
+  client.point = async () => ({ answer: "It’s $42." });
+  await client.ask(null, "data:audio/wav;base64,AA==");
+  client.point = async () => "Clicked Save";
+  await client.ask(null, "data:audio/wav;base64,AA==");
+  assert.equal(sent.length, 1);
+  assert.deepEqual(answers.slice(1), ["It’s $42.", "Marked"]);
+});
+
 test("a correction arrives with the request it interrupts", async () => {
   const errors = [],
     answers = [],

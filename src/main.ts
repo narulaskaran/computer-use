@@ -335,6 +335,9 @@ function startDesktop() {
   const providerEnv = takeProviderEnvironment(process.env);
   const mac = process.platform === "darwin";
   const windows = process.platform === "win32";
+  const { Requests }: typeof import("./text-steps") = require("./text-steps");
+  // What was asked lately, for a request that only makes sense after another.
+  let recent = new Requests();
   let bar,
     overlay,
     presence,
@@ -1015,6 +1018,7 @@ function startDesktop() {
         "speed",
         "localVoice",
         "headStart",
+        "textFirst",
         "voice",
         "shareControls",
         "oneWindow",
@@ -1052,6 +1056,8 @@ function startDesktop() {
       // Who turns speech into text: this computer or the AI itself.
       hears: hearsDirectly() ? "ai" : "here",
       headStart: config.headStart === true,
+      textFirst: config.textFirst === true,
+      readsText: windows || mac,
       language: languageCode(config.language),
       languages: languageCatalog(),
       preferences: config.preferences || "",
@@ -3432,6 +3438,7 @@ function startDesktop() {
           beforeNextStep = showStop();
       }, 600);
     }
+    recent = new Requests();
     return (live = new Client(key, {
       prepare,
       tr: trace,
@@ -3467,6 +3474,7 @@ function startDesktop() {
       mayPrepare: (text) => {
         const router: typeof import("./router.cjs") = require("./router.cjs");
         return (
+          !textFirst() &&
           plain(text) &&
           !shortcuts.peek(text, config.language) &&
           !pointTarget(text, config.language) &&
@@ -3549,12 +3557,16 @@ function startDesktop() {
         offerStop(token);
         return shot;
       },
-      point: (text) =>
+      point: (text, message = text) =>
         inPlace(() =>
-          fast(text, async () => {
-            prepare();
-            await settled;
-          }),
+          fast(
+            text,
+            async () => {
+              prepare();
+              await settled;
+            },
+            plain(text) ? message : undefined,
+          ),
         ),
       partial: (text) => ui("partial", text),
       numbers: (text) => {
@@ -3576,6 +3588,7 @@ function startDesktop() {
         return act(steps);
       },
       done: (message) => {
+        recent.finished(message);
         if (message.startsWith("Paused · ")) return halt(message);
         // It ended without a word although a step is still missing.
         if (guard.unfinished && /^done[.!]?$/i.test(message))
@@ -4258,7 +4271,13 @@ function startDesktop() {
       number,
     );
   });
-  async function fast(text: string, ready: () => Promise<void>) {
+  async function fast(
+    text: string,
+    ready: () => Promise<void>,
+    // The request in full, unless only this computer may deal with it.
+    message?: string,
+  ) {
+    const words = message !== undefined && textFirst();
     if (await guard.point(text, config.language)) return tr("Marked");
     if (windowOnly.active) return false;
     await voiceHandoff;
@@ -4308,7 +4327,28 @@ function startDesktop() {
       return tr("Done");
     }
     const router: typeof import("./router.cjs") = require("./router.cjs");
-    return router.route(text, {
+    // The page can still be painting the last click. Nothing was sent if the
+    // target changed, so look again. What someone approved is never retried.
+    const select = async (item, step = {}) => {
+      for (let left = 3; ; left--) {
+        let sent = false;
+        try {
+          await guard.select(item);
+          check();
+          sent = true;
+          return await act([
+            { action: "click", ...step, x: item.x, y: item.y },
+          ]);
+        } catch (error) {
+          check();
+          error.unsent = !guard.answered && (!sent || !!error.redrawn);
+          if (!left || !error.unsent) throw error;
+          await delay(100);
+        }
+      }
+    };
+    const routed = await router.route(text, {
+      exact: !!words,
       signal,
       check,
       language: config.language,
@@ -4327,25 +4367,95 @@ function startDesktop() {
       },
       act: (step) => send(step, false),
       move: (step) => send(step, true),
-      select: async (item) => {
-        // The page can still be painting the last click. Nothing was sent if the
-        // target changed, so look again. What someone approved is never retried.
-        for (let left = 3; ; left--) {
-          let sent = false;
-          try {
-            await guard.select(item);
-            check();
-            sent = true;
-            return await act([{ action: "click", x: item.x, y: item.y }]);
-          } catch (error) {
-            check();
-            const unsent = !sent || error.redrawn;
-            if (!left || !unsent || guard.answered) throw error;
-            await delay(100);
-          }
-        }
-      },
+      select,
     });
+    if (routed !== false || !words) return routed;
+    return byWords(message, { signal, check, aside, select });
+  }
+  // The words in a window can be enough. Only a person turns this on, since the
+  // words then go to services that never get a picture.
+  const textFirst = () =>
+    (windows || mac) &&
+    config.textFirst === true &&
+    !windowOnly.active &&
+    reviewMode() !== "all" &&
+    !!readKey("openrouter", config, safeStorage, {});
+  // Do the request with the words on the screen. A message leaves the rest to
+  // the AI that sees it.
+  async function byWords(message, { signal, check, aside, select }) {
+    const {
+      textModels,
+    }: typeof import("./text-models") = require("./text-models");
+    const {
+      cost,
+    }: typeof import("./controls/cost") = require("./controls/cost");
+    const key = readKey("openrouter", config, safeStorage, {});
+    // Windows measures in pixels, and distances here are in points.
+    const scale = windows ? shared().scaleFactor : 1;
+    const page = async () => {
+      await aside();
+      const rows = await guard.page();
+      check();
+      if (!rows?.length) throw Error("Nothing to read");
+      return rows.map((r) => ({
+        ...r,
+        x: r.x / scale,
+        y: r.y / scale,
+        w: r.w / scale,
+        h: r.h / scale,
+      }));
+    };
+    const { width, height } = shared().bounds;
+    const input = async ([first, ...more]) => {
+      const { item, ...step } = first;
+      try {
+        if (item?.control && step.action === "click")
+          await select(item.control, step);
+        else if (step.action === "box") {
+          const left = Math.max(0, (item.x * 1000) / width),
+            top = Math.max(0, (item.y * 1000) / height);
+          await act([
+            {
+              ...step,
+              x: left,
+              y: top,
+              w: Math.min(1000 - left, (item.w * 1000) / width),
+              h: Math.min(1000 - top, (item.h * 1000) / height),
+            },
+          ]);
+        } else {
+          await guard.place();
+          check();
+          await act([
+            { ...step, ...item?.at },
+            ...more.map(({ item, ...next }) => next),
+          ]);
+        }
+      } catch (error) {
+        check();
+        if (error.unsent || (error.redrawn && !guard.answered)) return false;
+        throw error;
+      }
+    };
+    const { local }: typeof import("./commands") = require("./commands");
+    const result = await recent.ask(message, {
+      ...textModels({
+        key,
+        signal,
+        preferences: languageInstructions(config.language),
+      }),
+      read: page,
+      act: input,
+      move: (command) => act([local(command, "en")], true),
+      cost: (item) => cost({ action: "click", effect: "none" }, { item }),
+      alive: () => !signal.aborted,
+    });
+    check();
+    if ("answer" in result)
+      return {
+        answer: result.answer === "Done" ? tr("Done") : result.answer,
+      };
+    return result.message === message ? false : result;
   }
   async function run(input, command?) {
     if (desktopCommand(input))
@@ -4445,11 +4555,21 @@ function startDesktop() {
           arm();
           status(tr("Looking at your screen"));
         }
-        const quick = await fast(input, async () => {
-          if (visibility.park()) await delay(55);
-        });
-        if (quick) {
-          if (token === epoch) finish(quick);
+        const quick = await fast(
+          input,
+          async () => {
+            if (visibility.park()) await delay(55);
+          },
+          lesson || request?.readOnly || numbers.active ? undefined : input,
+        );
+        if (quick && !quick.message) {
+          if (token === epoch)
+            finish(
+              quick.answer ?? quick,
+              quick.answer && (!acted || quick.answer.length > 48)
+                ? "reply"
+                : undefined,
+            );
           return;
         }
         if (token !== epoch) return;
@@ -4458,10 +4578,10 @@ function startDesktop() {
           return;
         }
         const client = connect();
-        const request = client.ask(input);
+        const reply = client.ask(quick ? quick.message : input);
         // Realtime starts its own epoch synchronously inside ask().
         const requestEpoch = epoch;
-        await request.catch((e) => {
+        await reply.catch((e) => {
           if (requestEpoch === epoch) client.fail(e.message);
         });
       }

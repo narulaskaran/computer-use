@@ -919,3 +919,42 @@ test("Windows cancels a named walk without replaying it or accepting a late resu
   assert.equal(child.lines.length, 0);
   child.adapter.close();
 });
+
+test("Windows reads words with the helper it already has, in one question", async () => {
+  const { adapter: names, children } = keys();
+  const child = bridge({ names });
+  const result = child.adapter.snapshot({ text: true });
+  await turn();
+  const [reader] = children;
+  assert.deepEqual(reader.asked, [
+    { self: process.pid, text: true, follow: true, id: 1 },
+  ]);
+  const box = { x: 1, y: 2, width: 30, height: 10 };
+  const text = [
+    { role: "text", name: "Total", value: null, focus: false, ...box },
+    { role: "textbox", name: "City", value: "Paris", focus: true, ...box },
+  ];
+  const mail = { ...control, id: "c".repeat(64), name: "sam@example.net" };
+  reader.stdout.write(
+    JSON.stringify({
+      id: 1,
+      view: { window, controls: [control, mail], text },
+    }) + "\n",
+  );
+  const found = await result;
+  assert.deepEqual(found.controls, [control]);
+  assert.deepEqual(
+    found.text.map(({ role, name, value, focus }) => [
+      role,
+      name,
+      value,
+      focus,
+    ]),
+    [
+      ["text", "Total", undefined, undefined],
+      ["textbox", "City", "Paris", true],
+      ["text", "sam@example.net", undefined, undefined],
+    ],
+  );
+  child.adapter.close();
+});

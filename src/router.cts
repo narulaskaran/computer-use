@@ -7,6 +7,8 @@ interface RouteContext {
   language?: string;
   check(): void;
   key(): string | null | undefined;
+  // Something else decides about anything but exact names.
+  exact?: boolean;
   fetch?: typeof fetch;
   hit(items: Control[], x: number, y: number): Control | null;
   map(enough: (items: Control[]) => boolean | number): Promise<Control[]>;
@@ -161,7 +163,7 @@ async function route(
     await ctx.act(step);
     return "Done";
   }
-  if (!names && !simple(text)) return false;
+  if (!names && (ctx.exact || !simple(text))) return false;
   const match = (items: Control[]) =>
     items.filter((i) => names?.includes(norm(i.name)));
   // An app that just opened can take a moment to list more than its frame.
@@ -176,7 +178,7 @@ async function route(
   };
   const exact = match(items);
   if (exact.length === 1) return click(exact[0]);
-  if (!simple(text)) return false;
+  if (ctx.exact || !simple(text)) return false;
   const list = shortlist(items, text);
   // “Click Back” without such a button must not become some other command.
   const allowed = names ? {} : moves;

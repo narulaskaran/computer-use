@@ -1,5 +1,6 @@
-// Worker only. AX identities are retained locally. No window titles, field
-// contents, AXValue attributes or native pointers leave this adapter.
+// Worker only. AX identities are retained locally. No window titles or native
+// pointers leave this adapter. Field contents and other words only do when the
+// caller asks for text, which a person has to turn on.
 const { randomUUID } = require("node:crypto");
 const { cleanName }: typeof import("./map") = require("./map");
 const { mostlyIn }: typeof import("../share") = require("../share");
@@ -33,6 +34,11 @@ const containers = new Set([
   "AXGrid",
   "AXMenu",
 ]);
+// Only while reading a window's words, for somebody who turned that on. Password
+// boxes are left out before their kind is even looked at.
+const fieldRoles = new Set(["AXTextField", "AXTextArea", "AXComboBox"]);
+const textContainers = new Set(["AXHeading", "AXLayoutArea"]);
+const mostNodes = 1500;
 // macOS draws these without a title. A screen reader gets the name from the
 // kind of button.
 const windowButtons = new Map([
@@ -89,6 +95,7 @@ function createAdapter(lib) {
   const utf8 = 0x08000100;
 
   const strBuf = Buffer.alloc(384);
+  let longBuf;
   const pointBuf = new Float64Array(2);
   const extentBuf = new Float64Array(2);
   const numBuf = new Float64Array(1);
@@ -123,6 +130,16 @@ function createAdapter(lib) {
     const end = strBuf.indexOf(0);
     const text = strBuf.toString("utf8", 0, end < 0 ? strBuf.length : end);
     return text.length === len ? text : "";
+  }
+  // Words on the page can be longer than any button.
+  function words(ref) {
+    if (!ref || type(ref) !== stringType) return "";
+    const len = length(ref);
+    if (!len || len > 4000) return "";
+    longBuf ??= Buffer.alloc(4000 * 4 + 1);
+    longBuf.fill(0, 0, len * 4 + 1);
+    if (!getString(ref, longBuf, longBuf.length, utf8)) return "";
+    return longBuf.toString("utf8", 0, longBuf.indexOf(0));
   }
   function flag(ref) {
     return ref != null && type(ref) === booleanType ? bool(ref) : null;
@@ -215,11 +232,13 @@ function createAdapter(lib) {
       signal,
       at: anchor,
       named = false,
+      text = false,
       ownWindows = [],
     }: {
       signal?: AbortSignal;
       at?: any;
       named?: boolean;
+      text?: boolean;
       ownWindows?: any;
     } = {},
   ) {
@@ -227,7 +246,7 @@ function createAdapter(lib) {
     const reading = target === null;
     const fail = reading || asking ? null : false;
     const previousSnapshot = saved;
-    const deadline = performance.now() + (reading ? 160 : 240);
+    const deadline = performance.now() + (text ? 1000 : reading ? 160 : 240);
     const owned = [];
     function check() {
       if (signal?.aborted || performance.now() >= deadline)
@@ -385,6 +404,10 @@ function createAdapter(lib) {
         }
         return false;
       }
+      const queue = [],
+        items = [],
+        said = [];
+      const most = text ? mostNodes : 256;
       function hitControl(el, x, y) {
         // Some AX providers hit the caption/icon inside a control. Do not
         // follow an interactive child, a different process or an overlay.
@@ -422,8 +445,12 @@ function createAdapter(lib) {
           subrole === "AXSecureTextField"
         )
           return null;
-        if (containers.has(role)) {
+        if (containers.has(role) || (text && textContainers.has(role))) {
           enqueue?.(el);
+          return null;
+        }
+        if (text && (role === "AXStaticText" || fieldRoles.has(role))) {
+          readText(el, role);
           return null;
         }
         if (!roles.has(role) || flag(enabled) !== true) return null;
@@ -449,9 +476,19 @@ function createAdapter(lib) {
         const name = cleanName(
           string(title) || string(description) || windowButtons.get(subrole),
         );
-        if (!name) return null;
+        if (!name) {
+          // Too long for a button's name, but still words on the screen.
+          const long = text && (words(title) || words(description));
+          if (long) said.push({ role: "text", name: long, ...box });
+          return null;
+        }
         // System-wide AX hit testing respects z order, including other apps.
-        if (!hitControl(el, box.x + box.width / 2, box.y + box.height / 2))
+        // That's slow for a whole page, so there only the chosen one is asked
+        // for, right before the click.
+        if (
+          !text &&
+          !hitControl(el, box.x + box.width / 2, box.y + box.height / 2)
+        )
           return null;
         const canonical =
           subrole === "AXSwitch"
@@ -474,6 +511,40 @@ function createAdapter(lib) {
           ...box,
           ...(state != null && { state }),
         };
+      }
+      // Static words, or a box with what was typed in it.
+      function readText(el, role) {
+        const [value, title, description, hint, focused, pos, size] = read(
+          el,
+          "AXValue",
+          "AXTitle",
+          "AXDescription",
+          "AXPlaceholderValue",
+          "AXFocused",
+          "AXPosition",
+          "AXSize",
+        );
+        const box = bounds(pos, size);
+        if (
+          !box ||
+          box.x + box.width <= rect.x ||
+          box.x >= rect.x + rect.width ||
+          box.y + box.height <= rect.y ||
+          box.y >= rect.y + rect.height
+        )
+          return;
+        if (role === "AXStaticText") {
+          const name = words(value) || words(title) || words(description);
+          if (name) said.push({ role: "text", name, ...box });
+          return;
+        }
+        said.push({
+          role: "textbox",
+          name: words(title) || words(description) || words(hint),
+          value: words(value),
+          ...(flag(focused) && { focus: true }),
+          ...box,
+        });
       }
 
       if (!reading) {
@@ -518,13 +589,11 @@ function createAdapter(lib) {
       }
 
       let truncated = false;
-      const queue = [],
-        items = [];
       function enqueue(el) {
-        const room = 256 - queue.length;
+        const room = most - queue.length;
         if (!room && !named) return;
         // Ask for one extra reference to tell a full list from a cut one.
-        // Only the first 256 nodes can ever be inspected.
+        // Only the first of them can ever be inspected.
         const list =
           copy(children, el, key("AXVisibleChildren"), 0, room + 1) ||
           copy(children, el, key("AXChildren"), 0, room + 1);
@@ -537,7 +606,7 @@ function createAdapter(lib) {
       for (const el of queue) {
         if (named && truncated) break;
         if (
-          (!named && items.length >= 64) ||
+          (!named && !text && items.length >= 64) ||
           performance.now() > deadline - 30
         ) {
           truncated = true;
@@ -579,6 +648,7 @@ function createAdapter(lib) {
         frame: { ...rect },
         truncated,
         controls: items.map(({ control }) => ({ ...control })),
+        ...(text && { text: said }),
       };
     } catch {
       return fail;
