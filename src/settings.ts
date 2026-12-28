@@ -681,6 +681,17 @@ const pages = {
         prefs.slow,
         attempt((on) => set("slow", on)),
       ),
+      prefs.readsText &&
+        (prefs.credentials.openrouter?.saved ||
+          prefs.provider === "openrouter") &&
+        toggles(
+          tr("Try words before pictures"),
+          tr(
+            "Faster and cheaper. The text in the window goes to small AIs on OpenRouter that keep nothing.",
+          ),
+          prefs.textFirst,
+          attempt((on) => set("textFirst", on)),
+        ),
       prefs.controlNames &&
         prefs.provider !== "minicpm" &&
         toggles(

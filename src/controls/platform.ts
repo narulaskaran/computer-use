@@ -123,16 +123,25 @@ class Access {
   }
   async run(
     method,
-    target: { named?: boolean; at?: unknown; [key: string]: unknown } = {},
+    target: {
+      named?: boolean;
+      text?: boolean;
+      at?: unknown;
+      [key: string]: unknown;
+    } = {},
   ) {
     if (!this.adapter || (this.pending && method !== "snapshot")) return null;
     this.pending?.abort();
     const controller = (this.pending = new AbortController());
     const { signal } = controller;
-    const walk = method === "snapshot" && target.named === true && !target.at;
+    const walk =
+      method === "snapshot" &&
+      (target.named === true || target.text === true) &&
+      !target.at;
     const timer = setTimeout(
       () => controller.abort(),
       (walk ? this.namedLimit : undefined) ??
+        (target.text ? 1200 : undefined) ??
         this.limit ??
         (method === "snapshot" ? 310 : 520),
     );

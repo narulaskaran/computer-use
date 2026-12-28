@@ -1254,3 +1254,65 @@ test("open aliases resolve to listed programs and still run without review", () 
     assert.equal(needsReview(step), false, text);
   }
 });
+
+test("words on the screen lose anything that looks like a key or a card", () => {
+  const { cleanText } = require("../app/controls/map");
+  for (const [text, clean] of [
+    ["Total  $42.10\n due", "Total $42.10 due"],
+    ["deb@example.net, 555 0100", "deb@example.net, 555 0100"],
+    ["key sk-or-v1-abc123def", "key [hidden]"],
+    ["Authorization: Bearer abc.def", "Authorization: [hidden]"],
+    ["4111 1111 1111 1111 exp 12/30", "[hidden] exp 12/30"],
+    ["a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", "[hidden]"],
+    ["\u202Etxt", "txt"],
+  ])
+    assert.equal(cleanText(text), clean);
+});
+test("the words in a window come with places, and only controls keep an identity", async () => {
+  const seen = [];
+  const words = [
+    { role: "text", name: "Total", x: 100, y: 100, width: 40, height: 20 },
+    {
+      role: "textbox",
+      name: "City",
+      value: "Paris",
+      focus: true,
+      x: 100,
+      y: 200,
+      width: 200,
+      height: 40,
+    },
+    { role: "script", name: "no", x: 1, y: 1, width: 40, height: 20 },
+    { role: "text", name: "Elsewhere", x: 5000, y: 1, width: 40, height: 20 },
+  ];
+  const { guard, events } = setup({
+    snapshot: (options) => {
+      seen.push(options.text);
+      return { ...view(button), ...(options.text && { text: words }) };
+    },
+  });
+  const [search, total, city, ...rest] = await guard.page();
+  assert.deepEqual(seen, [true]);
+  assert.deepEqual(rest, []);
+  assert.equal(search.control.target.control, button);
+  assert.equal(total.control, undefined);
+  assert.deepEqual(total.at, { x: 100, y: 137.5 });
+  assert.equal(city.value, "Paris");
+  await guard.select(search.control);
+  assert.deepEqual(events, ["matches"]);
+  // A helper that can't read words leaves the request to the AI.
+  const old = setup();
+  assert.equal(await old.guard.page(), null);
+});
+test("a step after words were read still needs the same picture", async () => {
+  const { guard } = setup({ screen: ["one", "one", "one", "two"] });
+  const step = { ...click, x: 100, y: 100, effect: "none" };
+  await guard.place();
+  await guard.before(step, noop);
+  await guard.place();
+  await assert.rejects(guard.before(step, noop), /target changed/);
+});
+test("reading words first is a choice of its own", () => {
+  assert.equal(setOption({}, "textFirst", true).textFirst, true);
+  assert.throws(() => setOption({}, "textFirst", "yes"));
+});

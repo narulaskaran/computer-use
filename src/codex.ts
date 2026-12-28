@@ -502,15 +502,14 @@ class Subscription {
         this.shortcuts.completed(step);
         return this.done(result || "Done · " + text);
       }
-      const quick = this.point && (await this.point(text));
-      if (quick) {
-        if (!this.closed && g === this.generation)
-          this.done(quick === true ? "Marked" : quick);
-        return;
-      }
+      const quick = this.point && (await this.point(text, message));
       if (this.closed || g !== this.generation) return;
+      if (quick && !quick.message)
+        return this.done(quick === true ? "Marked" : (quick.answer ?? quick));
+      // Whoever goes on from here has to know what was done already.
+      if (quick) message = quick.message;
       audio = null;
-      if (this.head?.adopt(text)) return;
+      if (!quick && this.head?.adopt(text)) return;
     }
     await this.think(
       audio ? { type: "audio", url: audio } : { type: "text", text: message },

@@ -8,6 +8,7 @@ interface Preferences {
   voice?: boolean;
   localVoice?: boolean;
   headStart?: boolean;
+  textFirst?: boolean;
   oneWindow?: boolean;
   automaticUpdates?: boolean;
   asksLess?: boolean;

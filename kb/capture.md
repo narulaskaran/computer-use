@@ -12,6 +12,44 @@
 
 **Our estimate.** A general Luna replacement is unlikely to come from fine-tuning on this project’s own traces. Luna still handles screen questions, multi-step work and unnamed controls. The bundled [Qwen3-VL 2B](../src/on-device.ts) already points at simple controls, and [local vision](../src/local-vision.ts) still takes one step at a time because small models plan badly. Public GUI corpora are already large: [AgentNet](https://huggingface.co/datasets/xlangai/AgentNet) has 22.6K desktop trajectories, and [T2T](https://arxiv.org/abs/2611.18715) fine-tuned Qwen3-VL-8B on about 350K samples. [OpenCUA-7B](https://huggingface.co/xlangai/OpenCUA-32B) reports 26.6% on OSWorld-Verified at 100 steps. No local GUI model has been measured here as a Luna stand-in. The MacBook Air used for earlier local vision tests has 8 GB of memory.
 
+## Mobile Dive's local mode · 2026-12-28
+
+Source inspection of [PallavAg/mobile-dive](https://github.com/PallavAg/mobile-dive) at bef38f1 (Apache 2.0), announced in [this post](https://x.com/pallavmac/status/2136847001367265398). Nothing was run here.
+
+- **Developer claim.** Exact names run without a model. Otherwise Sico-GUI 4B picks from up to 60 accessibility names, and reads a picture only when unsure. On an iPhone 17 Pro a pick took 0.4–0.8 s and a picture step 3.4 s. On the same 70 requests, names were right 47 times and pictures 43. [Checks](https://github.com/PallavAg/mobile-dive/blob/bef38f1/Docs/Checks.md)
+- **Developer claim.** It taps at 90% confidence, or 40% if the person said the name. Otherwise a second look at the reversed list must agree. That acted on 32 of 57 possible taps, all correct. An earlier single-look rule fell from 45/46 on its tuning pages to 7/11 on new ones. It got lost in several longer tasks.
+- **Developer claim.** [Sico-GUI 4B](https://huggingface.co/microsoft/Sico-GUI-4B) is MIT, trained for Android, 54.3% on AndroidWorld. Its card puts desktop and web out of scope.
+- **Decision**, 2026-12-28. Don't adopt Sico. Jev stays, because it's cheap, smart and fast. The user wants more work moved from the cloud model to Jev, and less sent to the cloud model.
+
+## Moving work from the cloud model to Jev · 2026-12-28
+
+- **Tested here**, offline. Of the 28 spoken lines in the [25 stand-in tasks](../scripts/understanding-apps.js), the word rules in [the router](../src/router.cts) turn 15 away before Jev is asked. "And", "then", "with" and question words are enough. The other 13 can reach Jev, but it may only act if one click or move finishes the request.
+- **Tested here**, offline. A Muse Ember call carries about 1,600 tokens of fixed text (6,759 characters, estimated), about 380 of them Gmail bulk selection. A full list of 48 controls is 2,939 characters. Pictures are at most 1440 px on the long side. Older pictures are already dropped.
+- **Developer claim.** Jev 1.16 takes text and images at $0.021 per million input tokens, output free. It answers choice, yes/no, score and box, several per call. It writes no text. Box always returns a place, even if the target is missing. [Jev on OpenRouter](https://openrouter.ai/docs/guides/community/jev.md)
+- **Our estimate.** Fewer calls matters more than smaller calls: caching over half the prompt saved about 0.1 s ([test](realtime.md#chunking-test-before-building-it)). Built and measured below.
+
+## Words before pictures · 2026-12-28
+
+Built behind **Settings → More → Try words before pictures**, off by default, Mac and Windows, needs an OpenRouter key. The user's goal was 10x on cost, speed and accuracy. It isn't reached. Code: [text-steps.ts](../src/text-steps.ts), [text-models.ts](../src/text-models.ts).
+
+Jev picks each next step from the words in the window. If that needs several steps or text, Hy4 Flash (Fireworks) writes a plan, and GPT-OSS 120B (Cerebras) rewrites a broken one. Anything unsure goes to the picture AI with a list of what's done. Jev checks separately that the person asked for a click that sends, deletes or pays, and the usual question still follows.
+
+**Tested here**, same moment, same machine, stand-in web pages, typed requests, through the compiled modules. "Before" is Muse Ember 1.1 at high effort.
+
+| Tasks | | Passed | Median | First action | Per 1,000 |
+|---|---|---:|---:|---:|---:|
+| 25 held out, never tuned on | Before | 98 of 100 | 3.27 s | 1.31 s | $0.560 |
+| | Words first | 96 of 100 | 0.85 s | 0.48 s | $0.063 |
+| 25 known, tuned on | Before | 46 of 50 | 4.63 s | 1.40 s | $0.760 |
+| | Words first | 97 of 100 | 1.24 s | 0.41 s | $0.138 |
+
+- Jev is at half price now. At its list price the new rows cost $0.109 and $0.189.
+- All four held-out misses are one question, "When is my budget call": it gives the time without the day. The day is a column heading, and rows of words lose columns.
+- **Not tested:** a real Mac or Windows PC. The pages were read in an instant after a 120 ms wait. Reading a real window through accessibility takes longer and can miss parts of an app. The Mac reader has only synthetic tests. The Windows helper has only been compiled, against Microsoft's reference assemblies.
+- The 1.2 s pause that ends a spoken request isn't in these times and is now the largest part of the wait.
+- Tried and dropped: starting the writer next to Jev every time (no faster), Muse at low or minimal effort (no faster or less accurate), Qwen3.8 27B on Cerebras (0.61 s, but $0.81). Loose JSON plans once sent a message that was meant as a draft, so plans use a strict schema.
+- Both models are requested with `zdr: true`, and both had such a provider on this date.
+
 ## Earlier capture review
 
 2026-12-24 · Opensky 1740d9e · source inspection only. No live capture, model request or timing.

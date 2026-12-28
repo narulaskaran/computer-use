@@ -1,4 +1,4 @@
-import type { Bounds, Control, Snapshot } from "./types";
+import type { Bounds, Control, ScreenRow, Snapshot } from "./types";
 const { randomBytes } = require("node:crypto");
 // The area around a click used for both visual comparison and deciding
 // when to finish a slow approach without hovering over the target first.
@@ -24,6 +24,20 @@ const cleanName = (name: unknown) =>
     name,
   )
     ? name.trim().replace(/\s+/gu, " ")
+    : "";
+
+// Text on the screen can hold a key or a card number that nobody meant to share.
+const cleanText = (text: unknown, limit = 700) =>
+  typeof text === "string"
+    ? text
+        .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+        .replace(/\s+/gu, " ")
+        .replace(
+          /\b(?:sk-|gh[pousr]_|xox[baprs]-|bearer\s+)[\w.-]+|(?<![\w-])(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{26,}|(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)/giu,
+          "[hidden]",
+        )
+        .trim()
+        .slice(0, limit)
     : "";
 
 // Where keys go, as a helper reported it. Anything odd means unknown. An odd
@@ -61,6 +75,7 @@ function controlMap(
   snapshot: Snapshot,
   bounds: Bounds,
   named = false,
+  limit = 128,
 ): Control[] {
   const items: Control[] = [];
   if (
@@ -71,7 +86,9 @@ function controlMap(
   )
     return items;
   // Keep the other controls for the overlap check, even on a name search.
-  const controls = named ? snapshot.controls : snapshot.controls.slice(0, 128);
+  const controls = named
+    ? snapshot.controls
+    : snapshot.controls.slice(0, limit);
   for (const control of controls) {
     if (
       !roles.has(control?.role) ||
@@ -109,6 +126,58 @@ function controlMap(
     });
   }
   return items;
+}
+
+const mostRows = 600;
+// Everything readable in the window in front. A control keeps its identity, so
+// it can be checked again before a click. Words and boxes only have a place.
+function screenRows(snapshot: Snapshot, bounds: Bounds): ScreenRow[] | null {
+  if (!Array.isArray(snapshot?.text)) return null;
+  const rows: ScreenRow[] = [];
+  const put = (
+    { x, y, width, height }: Bounds,
+    row: Pick<
+      ScreenRow,
+      "role" | "name" | "value" | "on" | "focus" | "control"
+    >,
+  ) => {
+    if (
+      ![x, y, width, height].every(Number.isFinite) ||
+      width < 3 ||
+      height < 3
+    )
+      return;
+    const left = x - bounds.x,
+      top = y - bounds.y;
+    const at = {
+      x: ((left + width / 2) * 1000) / bounds.width,
+      y: ((top + height / 2) * 1000) / bounds.height,
+    };
+    if (at.x < 0 || at.y < 0 || at.x > 1000 || at.y > 1000) return;
+    rows.push({ ...row, x: left, y: top, w: width, h: height, at });
+  };
+  for (const control of controlMap(snapshot, bounds, false, mostRows)) {
+    const { state } = control.target.control;
+    put(control.target.control, {
+      role: control.role,
+      name: control.name,
+      control,
+      ...(["checkbox", "radio", "switch"].includes(control.role) &&
+        state != null && { on: state }),
+    });
+  }
+  for (const item of snapshot.text) {
+    if (!["text", "textbox"].includes(item?.role)) continue;
+    const name = cleanText(item.name);
+    if (!name && item.role === "text") continue;
+    put(item, {
+      role: item.role,
+      name,
+      ...(item.role === "textbox" && { value: cleanText(item.value) }),
+      ...(item.focus === true && { focus: true }),
+    });
+  }
+  return rows.slice(0, mostRows);
 }
 
 // Round only for the label sent to the model. On a wide display, rounding a
@@ -209,4 +278,6 @@ export = {
   pointTarget,
   findLabel,
   cleanName,
+  cleanText,
+  screenRows,
 };

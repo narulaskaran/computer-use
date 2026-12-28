@@ -640,6 +640,9 @@ const korean = {
   Less: "둔감하게",
   "Slower mouse": "느린 마우스",
   "So you can follow along": "움직임을 따라 볼 수 있게",
+  "Try words before pictures": "그림보다 글자를 먼저 사용",
+  "Faster and cheaper. The text in the window goes to small AIs on OpenRouter that keep nothing.":
+    "더 빠르고 저렴합니다. 창에 있는 텍스트가 데이터를 보관하지 않는 OpenRouter의 작은 AI로 전송됩니다.",
   "Share button names": "버튼 이름 공유",
   "Helps your AI find things. Names can include private text.":
     "AI가 항목을 찾는 데 도움이 됩니다. 이름에 개인 정보가 포함될 수 있습니다.",
@@ -1507,6 +1510,9 @@ const simplifiedChinese = {
   Less: "迟缓",
   "Slower mouse": "放慢鼠标",
   "So you can follow along": "方便你看清操作",
+  "Try words before pictures": "先用文字，再用图片",
+  "Faster and cheaper. The text in the window goes to small AIs on OpenRouter that keep nothing.":
+    "更快、更便宜。窗口中的文字会发送给 OpenRouter 上不保留数据的小型 AI。",
   "Share button names": "共享按钮名称",
   "Helps your AI find things. Names can include private text.":
     "帮助 AI 找到内容。名称可能包含私人文字。",
@@ -2430,6 +2436,9 @@ const traditionalChinese = {
   Less: "較不靈敏",
   "Slower mouse": "放慢滑鼠",
   "So you can follow along": "方便你看清操作",
+  "Try words before pictures": "先用文字，再用圖片",
+  "Faster and cheaper. The text in the window goes to small AIs on OpenRouter that keep nothing.":
+    "更快、更便宜。視窗中的文字會傳送給 OpenRouter 上不保留資料的小型 AI。",
   "Share button names": "分享按鈕名稱",
   "Helps your AI find things. Names can include private text.":
     "協助 AI 找到內容。名稱可能包含私人內容。",
