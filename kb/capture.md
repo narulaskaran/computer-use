@@ -45,7 +45,8 @@ Jev picks each next step from the words in the window. If that needs several ste
 
 - Jev is at half price now. At its list price the new rows cost $0.109 and $0.189.
 - All four held-out misses are one question, "When is my budget call": it gives the time without the day. The day is a column heading, and rows of words lose columns.
-- **Not tested:** a real Mac or Windows PC. The pages were read in an instant after a 120 ms wait. Reading a real window through accessibility takes longer and can miss parts of an app. The Mac reader has only synthetic tests. The Windows helper has only been compiled, against Microsoft's reference assemblies.
+- **Real Mac, tested here** the same day, in the installed app: right in 143 of 143 runs, about twice as fast as the picture AI. Results, reading times and what had to be fixed first are in [mac-preview.md](mac-preview.md#words-before-pictures--2026-12-28). The guess here that reading a real window takes much longer was wrong for the Mac: usually 15 to 33 ms. That it can miss parts of an app was right: Chrome and Electron leave out their page until they are asked for it.
+- **Not tested:** a real Windows PC. The Windows helper has only been compiled, against Microsoft's reference assemblies. The pages in the table above were read in an instant after a 120 ms wait.
 - The 1.2 s pause that ends a spoken request isn't in these times and is now the largest part of the wait.
 - Tried and dropped: starting the writer next to Jev every time (no faster), Muse at low or minimal effort (no faster or less accurate), Qwen3.8 27B on Cerebras (0.61 s, but $0.81). Loose JSON plans once sent a message that was meant as a draft, so plans use a strict schema.
 - Both models are requested with `zdr: true`, and both had such a provider on this date.
