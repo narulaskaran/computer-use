@@ -302,7 +302,8 @@ test("Windows keeps Opensky above a full-screen app, not behind the taskbar", ()
   }
 });
 
-test("Mac control scans can see behind the pointer without reviving dismissed marks", async () => {
+test("Mac control scans can see behind the pointer without reviving dismissed marks", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { MarkVisibility } = require("../app/visibility");
   const win = fakeWindow();
   const marks = new MarkVisibility(() => win);
@@ -322,6 +323,7 @@ test("Mac control scans can see behind the pointer without reviving dismissed ma
   assert.equal(await first, 8);
   assert.equal(win.isVisible(), false);
   await marks.behind(() => marks.show());
+  t.mock.timers.tick(200);
   assert.equal(win.isVisible(), true);
   assert.equal(win.isFocused(), false);
   await assert.rejects(
@@ -330,6 +332,32 @@ test("Mac control scans can see behind the pointer without reviving dismissed ma
     }),
     /cancelled/,
   );
+  t.mock.timers.tick(200);
   assert.equal(win.isVisible(), true);
   await marks.behind(() => win.destroy());
+  t.mock.timers.tick(200);
+});
+
+test("scans right after each other hide the pointer once, and a new one shows at once", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { MarkVisibility } = require("../app/visibility");
+  const win = fakeWindow();
+  let hides = 0;
+  const { hide } = win;
+  win.hide = () => (hides++, hide.call(win));
+  const marks = new MarkVisibility(() => win);
+  marks.show();
+  for (let i = 0; i < 4; i++) {
+    await marks.behind(async () => assert.equal(win.isVisible(), false));
+    t.mock.timers.tick(50);
+  }
+  assert.equal(hides, 1);
+  // The next step doesn't wait for that.
+  marks.show();
+  assert.equal(win.isVisible(), true);
+  // Dismissed in between, it stays away.
+  await marks.behind(async () => {});
+  marks.hide();
+  t.mock.timers.tick(500);
+  assert.equal(win.isVisible(), false);
 });

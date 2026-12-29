@@ -206,11 +206,15 @@ function coverage(window, { bounds }) {
 }
 
 // The pointer lives in a display-sized window. Keep it out of Mac AX hit
-// tests until the last scan finishes, respecting any intervening clear.
+// tests until the last scan finishes, respecting any intervening clear. Reads
+// come in groups. Hiding and showing it for each one makes macOS stall for most
+// of a second before the next click, so it comes back once they are over.
+const together = 150;
 class MarkVisibility {
   declare window;
   declare reading: number;
   declare deferred: boolean;
+  declare soon;
 
   constructor(window) {
     this.window = window;
@@ -218,15 +222,21 @@ class MarkVisibility {
     this.deferred = false;
   }
   show() {
+    clearTimeout(this.soon);
     if (this.reading) this.deferred = true;
-    else this.window().showInactive();
+    else {
+      this.deferred = false;
+      this.window().showInactive();
+    }
   }
   hide() {
+    clearTimeout(this.soon);
     this.deferred = false;
     this.window().hide();
   }
   async behind(read) {
     this.reading++;
+    clearTimeout(this.soon);
     try {
       const win = this.window();
       if (win && !win.isDestroyed() && win.isVisible()) {
@@ -236,11 +246,12 @@ class MarkVisibility {
       return await read();
     } finally {
       this.reading--;
-      if (!this.reading && this.deferred) {
-        this.deferred = false;
-        const win = this.window();
-        if (win && !win.isDestroyed()) win.showInactive();
-      }
+      if (!this.reading && this.deferred)
+        this.soon = setTimeout(() => {
+          this.deferred = false;
+          const win = this.window();
+          if (win && !win.isDestroyed()) win.showInactive();
+        }, together);
     }
   }
 }
