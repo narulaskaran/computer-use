@@ -844,6 +844,27 @@ test("an unreadable or replaced control cannot confirm a click, even after a red
   }
 });
 
+test("a box that the page drew again counts once its own state was read", async () => {
+  const replaced = async (more) => {
+    const desk = preferences("darwin");
+    desk.onClick = () =>
+      Object.assign(desk.control, { id: "replacement", state: true });
+    await desk.guard.observe(String(desk.frame));
+    await desk.act([click]);
+    assert.equal(desk.guard.unverified, true);
+    assert.equal(desk.guard.stalled.length, 1);
+    Object.assign(desk.guard, more);
+    desk.guard.ticked();
+    return desk.guard;
+  };
+  const known = await replaced();
+  assert.equal(known.unverified, false);
+  assert.deepEqual(known.stalled, []);
+  // It says nothing about what else happened.
+  for (const more of [{ lost: true }, { strayed: true }, { reason: "click" }])
+    assert.equal((await replaced(more)).unverified, true);
+});
+
 test("a toggle changed during approval is never clicked back", async () => {
   const desk = preferences("win32");
   await desk.guard.observe(String(desk.frame));

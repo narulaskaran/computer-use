@@ -21,6 +21,12 @@ export interface Snapshot {
   window: string;
   controls: NativeControl[];
   text?: NativeText[];
+  // How many web pages had anything in them, and whether an app was only just
+  // asked to describe its page.
+  pages?: number;
+  waking?: boolean;
+  // Where the largest of those pages shows.
+  view?: Bounds;
   truncated?: boolean;
 }
 // Something readable, in the same units as the bounds it was read in.

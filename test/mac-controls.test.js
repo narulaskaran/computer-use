@@ -90,8 +90,10 @@ function fixture(t, { numbers = true } = {}) {
     },
     AXIsProcessTrusted: () => state.trusted,
     AXUIElementCreateSystemWide: () => retain(desktop),
-    AXUIElementSetMessagingTimeout: (el, seconds) =>
-      +(el === desktop || seconds > 0.04),
+    AXUIElementSetMessagingTimeout(el, seconds) {
+      state.patience = seconds;
+      return +(el === desktop);
+    },
     AXUIElementGetPid(el, out) {
       out[0] = el.pid;
       return 0;
@@ -131,6 +133,7 @@ function fixture(t, { numbers = true } = {}) {
     AXUIElementCopyActionNames: (el, out) => put(out, el.actions),
     AXUIElementPerformAction(el, name) {
       state.performed.push([el, name]);
+      state.patient = state.patience;
       return state.result || 0;
     },
   };
@@ -635,6 +638,21 @@ test("macOS tells an address bar from a box in the page", (t) => {
   assert.equal(ax.focus().field.toolbar, undefined);
 });
 
+test("macOS can read a browser that hasn't said yet that it has the keyboard", (t) => {
+  const ax = fixture(t);
+  const { pid } = ax.app;
+  ax.desktop.AXFocusedApplication = null;
+  assert.equal(ax.snapshot(), null);
+  const { window, owner } = ax.snapshot({ front: pid });
+  assert.equal(owner, pid);
+  assert.equal(ax.focus({ front: pid }).window.length, 36);
+  assert.equal(typeof window, "string");
+  // Never Opensky itself, nor an app that isn't in front after all.
+  assert.equal(ax.snapshot({ front: process.pid }), null);
+  ax.app.AXFrontmost = false;
+  assert.equal(ax.snapshot({ front: pid }), null);
+});
+
 test("macOS raises only this app's own window on the chosen screen", (t) => {
   const ax = fixture(t);
   const { pid } = ax.app;
@@ -715,4 +733,71 @@ test("Mac words are read only when asked for, and never from a password box", as
   ax.overlay = { ...ax.button };
   const { window } = ax.snapshot({ text: true });
   assert.equal(ax.matches({ window, control: controls[0] }), false);
+});
+
+test("a greyed-out Mac button is only mentioned, and only among the words", (t) => {
+  const ax = fixture(t);
+  ax.add({ AXTitle: "Move to…", AXEnabled: false });
+  assert.doesNotMatch(JSON.stringify(ax.snapshot()), /Move to/);
+  const { controls, text } = ax.snapshot({ text: true });
+  assert(!controls.some(({ name }) => name === "Move to…"));
+  assert.deepEqual(
+    text.map(({ role, name }) => [role, name]),
+    [["text", "Move to… (can’t be used yet)"]],
+  );
+});
+
+test("Mac words come once, and a long document isn't an empty one", (t) => {
+  const ax = fixture(t);
+  const heading = { AXRole: "AXStaticText", AXTitle: null, AXValue: "Amount" };
+  // The same place, as in the headings of a table, and then another one.
+  ax.add(heading);
+  ax.add(heading);
+  ax.add({ ...heading, AXPosition: { kind: 1, pair: [120, 160] } });
+  ax.add({
+    AXRole: "AXTextArea",
+    AXTitle: "Notes",
+    AXValue: "word ".repeat(2000),
+  });
+  const { text } = ax.snapshot({ text: true });
+  assert.deepEqual(
+    text.map(({ name }) => name),
+    ["Amount", "Amount", "Notes"],
+  );
+  assert.equal(text[2].value.length, 4000);
+});
+
+test("a press on a Mac gets longer to answer than a question", (t) => {
+  const ax = fixture(t);
+  const first = target(ax);
+  assert.equal(ax.patience, 0.04);
+  assert.equal(ax.press(first), true);
+  assert.equal(ax.patient, 0.4);
+});
+
+test("an app is asked for the page that it leaves out, and says where it shows", (t) => {
+  const ax = fixture(t);
+  const page = {
+    AXRole: "AXWebArea",
+    AXTitle: null,
+    // Taller than the window, as a page that was scrolled.
+    AXPosition: { kind: 1, pair: [-700, -300] },
+    AXSize: { kind: 2, pair: [600, 1000] },
+    AXChildren: [],
+  };
+  const area = ax.add(page);
+  const empty = ax.snapshot({ text: true });
+  assert.equal(empty.pages, 0);
+  assert.equal(empty.waking, true);
+  assert.equal(empty.view, undefined);
+  const asked = () => ax.performed.map(([, name]) => name);
+  assert.deepEqual(asked(), ["AXManualAccessibility"]);
+  area.AXChildren.push(ax.button);
+  const full = ax.snapshot({ text: true });
+  assert.equal(full.pages, 1);
+  assert.equal(full.waking, false);
+  assert.deepEqual(full.view, { x: -700, y: 0, width: 600, height: 600 });
+  // Only once, and never for somebody who only wants the buttons.
+  assert.equal(asked().length, 1);
+  assert.equal(ax.snapshot().pages, undefined);
 });

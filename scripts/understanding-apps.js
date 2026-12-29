@@ -393,7 +393,10 @@ const apps = {
       const text = document.querySelector("#text");
       const send = () =>
         text.value && (state.sent.push([open, text.value]), draw());
-      text.onkeydown = (e) => e.key === "Enter" && send();
+      // No value here: `false` would keep every other key out of the box.
+      text.onkeydown = (e) => {
+        if (e.key === "Enter") send();
+      };
       document.querySelector("#send").onclick = send;
     };
     draw();

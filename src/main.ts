@@ -678,7 +678,10 @@ function startDesktop() {
   const guard = new Guard({
     trace: traceCheck,
     measure: difference,
-    access: platformAccess((read) => marks.behind(read)),
+    access: platformAccess(
+      (read) => marks.behind(read),
+      () => frontApp()?.pid,
+    ),
     scope: windowOnly,
     scrollChanged: scrollCheck(nativeImage),
     multiple,
@@ -4446,9 +4449,26 @@ function startDesktop() {
       }),
       read: page,
       act: input,
-      move: (command) => act([local(command, "en")], true),
+      move: async (command) => {
+        const step = { ...local(command, "en")! };
+        if (step.action === "scroll") {
+          // The pointer can rest on another window, or on a bar that stays put.
+          const { height, ...middle } = guard.viewed ?? {
+            height: Infinity,
+            ...(await windowMiddle(shared().bounds)),
+          };
+          check();
+          // Further than what shows would skip a part of the page.
+          const most = Math.max(60, Math.round(height * 0.8));
+          if (Math.abs(step.dy) > most) step.dy = Math.sign(step.dy) * most;
+          Object.assign(step, middle);
+        }
+        await act([step], true);
+      },
       cost: (item) => cost({ action: "click", effect: "none" }, { item }),
       alive: () => !signal.aborted,
+      ticked: () => guard.ticked(),
+      noticed: () => guard.noticed(),
     });
     check();
     if ("answer" in result)

@@ -38,4 +38,10 @@ run(
   },
 );
 console.log("Permissions: " + fs.readFileSync(out, "utf8").trim());
-run("open", [app]);
+// macOS can still be closing the one that just reported (error -609).
+for (let left = 5; ; left--) {
+  const { status, stderr } = spawnSync("open", [app], { encoding: "utf8" });
+  if (status === 0) break;
+  assert(left, "Installed, but it didn’t open: " + stderr.trim());
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+}

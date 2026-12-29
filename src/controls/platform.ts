@@ -1,6 +1,6 @@
 const { Worker } = require("node:worker_threads");
 
-function macAdapter(behindMarks = (read) => read()) {
+function macAdapter(behindMarks = (read) => read(), front?: () => number) {
   let worker;
   function close() {
     const old = worker;
@@ -44,7 +44,11 @@ function macAdapter(behindMarks = (read) => read()) {
       };
       signal.addEventListener("abort", abort, { once: true });
       current.once("message", finish).once("error", abort).once("exit", abort);
-      current.postMessage({ method, target, aborted });
+      current.postMessage({
+        method,
+        target: { ...target, front: front?.() },
+        aborted,
+      });
     });
   }
   async function hit(method, options) {
@@ -157,13 +161,14 @@ class Access {
   }
 }
 
-function platformAccess(behindMarks) {
+// `front` is the process of the app in front, as the system sees it.
+function platformAccess(behindMarks, front?) {
   switch (process.platform) {
     case "darwin":
       return new Access(
-        macAdapter(behindMarks),
+        macAdapter(behindMarks, front),
         undefined,
-        new Access(macAdapter(), 600),
+        new Access(macAdapter(undefined, front), 600),
       );
     case "win32": {
       const {

@@ -218,6 +218,8 @@ class Guard {
   declare attempt;
   declare retryPoint;
   declare stalled;
+  // The middle of the web page that was read last, and how high it shows.
+  declare viewed: { x: number; y: number; height: number } | null;
   declare blocked: boolean;
   declare reason: string | null;
   declare hovered;
@@ -347,6 +349,7 @@ class Guard {
     this.observation = this.retry = this.cached = this.attempt = null;
     this.retryPoint = null;
     this.stalled = [];
+    this.viewed = null;
     this.blocked = false;
     this.reason = null;
     this.hovered = this.aimed = this.newest = this.newestAt = null;
@@ -439,6 +442,20 @@ class Guard {
       return items;
     });
   }
+  // Words first reads the whole window after a box is ticked. That box says for
+  // itself that it changed, also when the page drew a new one in its place, so
+  // the click counts. Whatever else went wrong still does.
+  ticked() {
+    if (this.reason !== "state" || this.lost || this.strayed) return;
+    this.unseen = this.unverified = this.unverifiedClick = false;
+    this.reason = this.retry = this.retryPoint = this.awaited = null;
+    this.stalled = [];
+  }
+  // New words came up right after a click, so it did something. The same click
+  // still isn't repeated, but it's no longer one of several that led nowhere.
+  noticed() {
+    if (!this.lost && !this.strayed) this.stalled = [];
+  }
   // The words and boxes in the window with the keyboard too, or null if they
   // can't be read. Only for somebody who turned that on.
   async page() {
@@ -447,8 +464,28 @@ class Guard {
     if (!bounds || (this.multiple() && (await this.otherScreen()) !== false))
       return null;
     this.signal.throwIfAborted();
-    const found = await this.look(bounds, { text: true });
-    return found && screenRows(found, bounds);
+    const until = performance.now() + 1000;
+    for (;;) {
+      const found = await this.look(bounds, { text: true });
+      this.signal.throwIfAborted();
+      // The buttons around a page aren't the page. Someone who only knows those
+      // would look for everything in the address bar.
+      const missing =
+        found?.pages === 0 && (found.waking || isBrowser(this.front()?.id));
+      if (!missing) {
+        const view = found?.view && place(found.view, bounds);
+        this.viewed = view
+          ? {
+              x: view.x + view.w / 2,
+              y: view.y + view.h / 2,
+              height: found.view.height,
+            }
+          : null;
+        return found && screenRows(found, bounds);
+      }
+      if (performance.now() >= until) return null;
+      await this.delay(80);
+    }
   }
   look(
     bounds,

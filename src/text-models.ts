@@ -23,7 +23,7 @@ const wants = {
   show: 'The control for this is being highlighted for them. Say in one or two short sentences how to do it with that control: {"answer":"..."}.',
   plan: [
     "First write heard: the request as it was meant. Say it out loud. A word that does not fit the screen is a misheard, similar-sounding one, also across word boundaries. Then do the next part of it on this screen.",
-    'Each step has do, id and text. do "click" clicks id. do "double_click" is only for icons and files on the desktop. do "fill" puts the words in text into the box id and replaces what it contains. do "press" presses the key named in text: enter, tab or escape. Leave id or text empty where it is not used. Use exact ids from the screen.',
+    'Each step has do, name, id and text. name is what the target is called on the screen, and id is the id of that same row. do "click" clicks id. do "double_click" is only for icons and files on the desktop. do "fill" puts the words in text into the box id and replaces what it contains. do "press" presses the key named in text: enter, tab or escape. Leave name, id or text empty where it is not used. Use exact ids from the screen.',
     "Give every step that you can already see how to do, in order, including the final Save, Apply or Send if the request wants that. In a table, the number at the left of a row selects that whole row, and the letter above a column selects that whole column. Something that is ticked or selected needs a button or menu to act on it. Stop after a click that opens something new, because you will see the next screen. If what is needed is not visible, click the page or menu where it most likely is.",
     "complete is true only if nothing is left after these steps. Do not repeat steps that are done, and use what just appeared rather than something older with the same name.",
     "Choose small details yourself, such as a free hour when someone says afternoon. To draft something means not sending it. Never pay, order or accept something that was not asked for. Write messages in the person's own voice, complete and natural, with a short subject if there is a subject box, and real line breaks in poems. Copy names, codes and numbers exactly. Leave boxes alone that the request gives nothing for.",
@@ -43,6 +43,7 @@ const planned = strict({
     type: "array",
     items: strict({
       do: { type: "string", enum: ["click", "double_click", "fill", "press"] },
+      name: text,
       id: text,
       text,
     }),
