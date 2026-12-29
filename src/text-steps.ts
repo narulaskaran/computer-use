@@ -84,7 +84,11 @@ const plain = (name: string) =>
 function sameName(name: string, given = "") {
   const a = plain(name),
     b = plain(given);
-  return !a || !b || a.includes(b) || b.includes(a);
+  if (!a || !b || a === b) return true;
+  // Part of a number is another number.
+  const number = /^\p{N}+$/u;
+  if (number.test(a) || number.test(b)) return false;
+  return a.includes(b) || b.includes(a);
 }
 
 const middle = (r: Row) => r.y + r.h / 2;

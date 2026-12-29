@@ -525,3 +525,16 @@ test("a plan has to call its target by the right name", async () => {
     ["plan", true],
   ]);
 });
+
+test("a part of a number is another number", async () => {
+  const keys = [row("button", "1", 0, 10), row("button", "2", 100, 10)];
+  const step = (name, id) => ({ do: "click", name, id, text: "" });
+  const { host, log } = computer([keys], [["several"]], {
+    plans: [
+      { steps: [step("12", "e1")], complete: true },
+      { steps: [step("1", "e1"), step("2", "e2")], complete: true },
+    ],
+  });
+  assert.equal((await textSteps("Type in twelve", host)).answer, "Done");
+  assert.deepEqual(log.acts, ["click 1", "click 2"]);
+});
