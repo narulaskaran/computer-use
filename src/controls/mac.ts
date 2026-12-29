@@ -39,6 +39,18 @@ const containers = new Set([
 const fieldRoles = new Set(["AXTextField", "AXTextArea", "AXComboBox"]);
 const textContainers = new Set(["AXHeading", "AXLayoutArea"]);
 const mostNodes = 1500;
+const area = (box?) => (box ? box.width * box.height : 0);
+// The part of a box that lies in another one, or null.
+function within(outer, box) {
+  if (!box) return null;
+  const x = Math.max(outer.x, box.x),
+    y = Math.max(outer.y, box.y);
+  const width = Math.min(outer.x + outer.width, box.x + box.width) - x,
+    height = Math.min(outer.y + outer.height, box.y + box.height) - y;
+  return width > 0 && height > 0 ? { x, y, width, height } : null;
+}
+// How long an app gets to put its page together for the first reader.
+const wakes = 1000;
 // macOS draws these without a title. A screen reader gets the name from the
 // kind of button.
 const windowButtons = new Map([
@@ -135,11 +147,13 @@ function createAdapter(lib) {
   function words(ref) {
     if (!ref || type(ref) !== stringType) return "";
     const len = length(ref);
-    if (!len || len > 4000) return "";
-    longBuf ??= Buffer.alloc(4000 * 4 + 1);
+    // A long document isn't an empty one. Only its beginning is used.
+    if (!len || len > 200_000) return "";
+    if (!(longBuf?.length > len * 4))
+      longBuf = Buffer.alloc(Math.max(4000, len) * 4 + 1);
     longBuf.fill(0, 0, len * 4 + 1);
     if (!getString(ref, longBuf, longBuf.length, utf8)) return "";
-    return longBuf.toString("utf8", 0, longBuf.indexOf(0));
+    return longBuf.toString("utf8", 0, longBuf.indexOf(0)).slice(0, 4000);
   }
   function flag(ref) {
     return ref != null && type(ref) === booleanType ? bool(ref) : null;
@@ -209,6 +223,25 @@ function createAdapter(lib) {
     return list[0].id;
   }
 
+  // Chrome and apps built like it leave their page out until a reader shows up.
+  // Chrome takes a question about the app itself for that. Electron has an
+  // attribute of its own, which other apps refuse. True while it's worth waiting.
+  let woken: { owner: number; at: number } | undefined;
+  function wake(app, owner) {
+    if (woken?.owner !== owner) {
+      const set = bind(
+        "int AXUIElementSetAttributeValue(void *, void *, void *)",
+      );
+      const out = [null];
+      if (attribute(app, key("AXFrontmost"), out) || out[0] == null)
+        return false;
+      const done = set(app, key("AXManualAccessibility"), out[0]) === 0;
+      release(out[0]);
+      woken = { owner, at: done ? performance.now() : -Infinity };
+    }
+    return performance.now() - woken.at < wakes;
+  }
+
   let saved;
   function dispose() {
     forget();
@@ -234,12 +267,14 @@ function createAdapter(lib) {
       named = false,
       text = false,
       ownWindows = [],
+      front: known,
     }: {
       signal?: AbortSignal;
       at?: any;
       named?: boolean;
       text?: boolean;
       ownWindows?: any;
+      front?: number;
     } = {},
   ) {
     const asking = target === "focus";
@@ -315,7 +350,13 @@ function createAdapter(lib) {
           const id = pid(background);
           if (id <= 0 || id === process.pid) return null;
           app = own(application(id));
-        } else app = copy(attribute, desktop, key("AXFocusedApplication"));
+        } else {
+          app = copy(attribute, desktop, key("AXFocusedApplication"));
+          // Chrome doesn't show up there until somebody has asked it something
+          // directly. It still has to say itself that it's in front.
+          if (!app && known > 0 && known !== process.pid)
+            app = own(application(known));
+        }
         const owner = pid(app);
         // Setting a timeout on the system-wide object changes the entire
         // process. Limit individual application/element calls instead.
@@ -404,9 +445,13 @@ function createAdapter(lib) {
         }
         return false;
       }
+      if (text) copy(attribute, app, key("AXRole"));
+      let pages = 0,
+        view;
       const queue = [],
         items = [],
-        said = [];
+        said = [],
+        told = new Set();
       const most = text ? mostNodes : 256;
       function hitControl(el, x, y) {
         // Some AX providers hit the caption/icon inside a control. Do not
@@ -439,6 +484,17 @@ function createAdapter(lib) {
         );
         const role = string(kind),
           subrole = string(sub);
+        // “Move” is greyed out until something is selected. Knowing that it's
+        // there keeps a reader from settling for the button next to it.
+        if (
+          text &&
+          roles.has(role) &&
+          !flag(hidden) &&
+          flag(enabled) === false
+        ) {
+          readText(el, role);
+          return null;
+        }
         if (
           flag(hidden) ||
           flag(enabled) === false ||
@@ -446,7 +502,17 @@ function createAdapter(lib) {
         )
           return null;
         if (containers.has(role) || (text && textContainers.has(role))) {
-          enqueue?.(el);
+          const filled = enqueue?.(el);
+          if (role === "AXWebArea" && filled) {
+            pages++;
+            const box = within(
+              rect,
+              bounds(
+                ...(read(el, "AXPosition", "AXSize") as [unknown, unknown]),
+              ),
+            );
+            if (box && !(area(view) >= area(box))) view = box;
+          }
           return null;
         }
         if (text && (role === "AXStaticText" || fieldRoles.has(role))) {
@@ -535,7 +601,21 @@ function createAdapter(lib) {
           return;
         if (role === "AXStaticText") {
           const name = words(value) || words(title) || words(description);
-          if (name) said.push({ role: "text", name, ...box });
+          // Chromium lists the headings of a table a second time.
+          const place = JSON.stringify([name, box]);
+          if (name && !told.has(place))
+            said.push({ role: "text", name, ...box });
+          told.add(place);
+          return;
+        }
+        if (roles.has(role)) {
+          const name = cleanName(string(title) || string(description));
+          if (name)
+            said.push({
+              role: "text",
+              name: name + " (can’t be used yet)",
+              ...box,
+            });
           return;
         }
         said.push({
@@ -585,22 +665,26 @@ function createAdapter(lib) {
         // Nothing was sent. The caller may use the real pointer instead.
         if (!supported) return "pointer";
         saved.used = true;
+        // An app answers only after it did the work, which takes longer than
+        // saying what a button is called.
+        timeout(el, 0.4);
         return perform(el, action) === 0;
       }
 
       let truncated = false;
       function enqueue(el) {
         const room = most - queue.length;
-        if (!room && !named) return;
+        if (!room && !named) return false;
         // Ask for one extra reference to tell a full list from a cut one.
         // Only the first of them can ever be inspected.
         const list =
           copy(children, el, key("AXVisibleChildren"), 0, room + 1) ||
           copy(children, el, key("AXChildren"), 0, room + 1);
-        if (!list || type(list) !== arrayType) return;
+        if (!list || type(list) !== arrayType) return false;
         if (count(list) > room) truncated = true;
         for (let i = 0; i < Math.min(room, count(list)); i++)
           queue.push(at(list, i));
+        return count(list) > 0;
       }
       enqueue(win);
       for (const el of queue) {
@@ -648,7 +732,12 @@ function createAdapter(lib) {
         frame: { ...rect },
         truncated,
         controls: items.map(({ control }) => ({ ...control })),
-        ...(text && { text: said }),
+        ...(text && {
+          text: said,
+          pages,
+          ...(view && { view }),
+          waking: !pages && wake(app, owner),
+        }),
       };
     } catch {
       return fail;
