@@ -77,7 +77,11 @@ function fixture() {
     // Covers every pixel of the display that Luna will see.
     const cover = await make(
       "CU cover",
-      { ...screen.getPrimaryDisplay().bounds, frame: false, enableLargerThanScreen: true },
+      {
+        ...screen.getPrimaryDisplay().bounds,
+        frame: false,
+        enableLargerThanScreen: true,
+      },
       [],
       "white",
     );
@@ -94,10 +98,15 @@ function fixture() {
     if (win) {
       const user = require("koffi").load("user32.dll");
       const active = user.func("intptr_t GetForegroundWindow()"),
-        press = user.func("void keybd_event(uint8_t, uint8_t, uint32_t, uintptr_t)"),
+        press = user.func(
+          "void keybd_event(uint8_t, uint8_t, uint32_t, uintptr_t)",
+        ),
         let_ = user.func("int AllowSetForegroundWindow(uint32_t)");
       const F24 = 0x87;
-      assert(globalShortcut.register("F24", () => w.focus()), "F24 is taken");
+      assert(
+        globalShortcut.register("F24", () => w.focus()),
+        "F24 is taken",
+      );
       front = () =>
         BigInt(active()) === w.getNativeWindowHandle().readBigInt64LE();
       forward = async () => {
@@ -137,7 +146,9 @@ function fixture() {
       // What starting the app a second time does for the running one.
       if (op === "focus" && front()) allow(arg);
       if (op === "swap")
-        await read("document.body.prepend(document.querySelectorAll('button')[1]);0");
+        await read(
+          "document.body.prepend(document.querySelectorAll('button')[1]);0",
+        );
       if (op === "hide") w.hide();
       const { bounds } = screen.getPrimaryDisplay();
       const at = cover.getBounds();
@@ -154,7 +165,9 @@ function fixture() {
           screen.getAllDisplays().length === 1,
         clicks: await read("clicks"),
         at: w === cover && [at, bounds],
-        text: await read("[...document.querySelectorAll('input')].map(i=>i.value).join()"),
+        text: await read(
+          "[...document.querySelectorAll('input')].map(i=>i.value).join()",
+        ),
         decoy: await read("clicks", decoy),
         y: await read("scrollY"),
         when: await read("at"),
@@ -169,8 +182,12 @@ function fixture() {
 
 // Runs inside the installed app.
 function agent() {
-  const { app, BrowserWindow, safeStorage, systemPreferences } =
-    require("electron");
+  const {
+    app,
+    BrowserWindow,
+    safeStorage,
+    systemPreferences,
+  } = require("electron");
   const T = (globalThis.T = {
     sent: [],
     delay: 0,
@@ -205,7 +222,8 @@ function agent() {
       .clone()
       .text()
       .then((text) => {
-        const [, cost] = [...text.matchAll(/"cost":\s*([\d.e-]+)/g)].at(-1) ?? [];
+        const [, cost] =
+          [...text.matchAll(/"cost":\s*([\d.e-]+)/g)].at(-1) ?? [];
         T.cost += Number(cost) || 0;
       })
       .catch(() => {});
@@ -240,7 +258,8 @@ function agent() {
     if (target?.text)
       T.reads.push({
         ms: performance.now() - t,
-        rows: found && !stray ? found.controls.length + found.text.length : null,
+        rows:
+          found && !stray ? found.controls.length + found.text.length : null,
         cut: found?.truncated,
       });
     return stray ? null : found;
@@ -275,7 +294,8 @@ function agent() {
   };
   // The test plays its own clips, so it never needs the real microphone.
   if (process.platform === "darwin") {
-    const status = systemPreferences.getMediaAccessStatus.bind(systemPreferences);
+    const status =
+      systemPreferences.getMediaAccessStatus.bind(systemPreferences);
     systemPreferences.getMediaAccessStatus = (kind) =>
       kind === "microphone" ? "granted" : status(kind);
   }
@@ -349,8 +369,26 @@ function agent() {
   return 1;
 }
 
-const shop = ["Home", "Search", "Cart", "Checkout", "Previous", "Next", "Sign in", "Filters", "Help"];
-const player = ["Play", "Shuffle", "Previous track", "Next track", "Mute", "Queue", "Settings"];
+const shop = [
+  "Home",
+  "Search",
+  "Cart",
+  "Checkout",
+  "Previous",
+  "Next",
+  "Sign in",
+  "Filters",
+  "Help",
+];
+const player = [
+  "Play",
+  "Shuffle",
+  "Previous track",
+  "Next track",
+  "Mute",
+  "Queue",
+  "Settings",
+];
 const phrases = [
   // Clear requests for one control.
   ["go on to the next step", ["Back", "Next"], "Next"],
@@ -398,7 +436,8 @@ navigator.mediaDevices.getUserMedia=async()=>{
   return out.stream;
 };0`;
 function say(text, dir) {
-  if (!win) return require("../scripts/synthetic-speech")(16000, text, "Samantha");
+  if (!win)
+    return require("../scripts/synthetic-speech")(16000, text, "Samantha");
   const file = path.join(dir, "say.wav");
   run("powershell", [
     "-NoProfile",
@@ -411,7 +450,9 @@ function say(text, dir) {
 
 // The main process of a program, as often as it's open.
 const opened = (name) =>
-  spawnSync("pgrep", ["-x", name === "chrome" ? "Google Chrome" : name], { encoding: "utf8" })
+  spawnSync("pgrep", ["-x", name === "chrome" ? "Google Chrome" : name], {
+    encoding: "utf8",
+  })
     .stdout.split("\n")
     .filter(Boolean)
     .map(Number);
@@ -468,18 +509,14 @@ async function main() {
   for (const name of ["SIGINT", "SIGTERM"])
     process.on(name, () => (stopping = true));
   try {
-    child = spawn(
-      require("electron"),
-      [__filename],
-      {
-        stdio: ["ignore", "ignore", "inherit", "ipc"],
-        env: {
-          ...process.env,
-          LIVE_PROFILE: profile,
-          LIVE_WORDS: words ? "1" : "",
-        },
+    child = spawn(require("electron"), [__filename], {
+      stdio: ["ignore", "ignore", "inherit", "ipc"],
+      env: {
+        ...process.env,
+        LIVE_PROFILE: profile,
+        LIVE_WORDS: words ? "1" : "",
       },
-    );
+    });
     await once(child, "message", { signal: AbortSignal.timeout(15000) });
     const ask = async (...m) => {
       child.send(m);
@@ -581,7 +618,8 @@ async function main() {
             reviews,
             took,
           };
-        if (took > limit) return { text: "timeout", kind: "timeout", review, reviews };
+        if (took > limit)
+          return { text: "timeout", kind: "timeout", review, reviews };
         await wait(30);
       }
     }
@@ -605,9 +643,13 @@ async function main() {
     async function program({ inside, page }) {
       await ask("hide");
       const script = (code) =>
-        run("osascript", ["-l", "JavaScript", "-e", 'ObjC.import("AppKit");' + code], {
-          encoding: "utf8",
-        }).trim();
+        run(
+          "osascript",
+          ["-l", "JavaScript", "-e", 'ObjC.import("AppKit");' + code],
+          {
+            encoding: "utf8",
+          },
+        ).trim();
       const before = opened(inside);
       let state, first, server, dir;
       if (inside === "chrome") {
@@ -651,10 +693,17 @@ async function main() {
       } else {
         const file = path.join(fs.mkdtempSync(profile + "/file-"), "note.txt");
         fs.writeFileSync(file, "");
-        run("open", ["-n", "-F", "-a", inside, ...(inside === "TextEdit" ? [file] : [])]);
+        run("open", [
+          "-n",
+          "-F",
+          "-a",
+          inside,
+          ...(inside === "TextEdit" ? [file] : []),
+        ]);
       }
       const mine = () => opened(inside).find((id) => !before.includes(id));
-      for (let i = 0; i < 100 && !(mine() && (!server || state)); i++) await wait(100);
+      for (let i = 0; i < 100 && !(mine() && (!server || state)); i++)
+        await wait(100);
       const id = mine();
       assert(id && (!server || state), inside + " did not start");
       await wait(1500);
@@ -663,8 +712,9 @@ async function main() {
         focus: async () => {
           for (let i = 0; i < 20; i++) {
             if (
-              script("$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier") ===
-              String(id)
+              script(
+                "$.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier",
+              ) === String(id)
             )
               return;
             script(
@@ -682,7 +732,8 @@ async function main() {
           server?.close();
           server?.closeAllConnections();
           process.kill(id, "SIGKILL");
-          for (let i = 0; i < 50 && opened(inside).includes(id); i++) await wait(100);
+          for (let i = 0; i < 50 && opened(inside).includes(id); i++)
+            await wait(100);
         },
       };
     }
@@ -707,7 +758,11 @@ async function main() {
           console.log(
             `  ${rows.length - wrong.length - slower.length}/${rows.length} right. Slower: ${list(slower)}`,
           );
-          return { text: "", bad: wrong.length || slower.length > 5 ? "wrong: " + list(wrong) : "" };
+          return {
+            text: "",
+            bad:
+              wrong.length || slower.length > 5 ? "wrong: " + list(wrong) : "",
+          };
         },
         ok: (s, r) => !r.bad,
       },
@@ -723,7 +778,9 @@ async function main() {
           assert(
             await inBar("voice&&audioReady"),
             "microphone did not start " +
-              (await inBar("JSON.stringify([mode,voice,busy,input.value,$('sheet').hidden])")),
+              (await inBar(
+                "JSON.stringify([mode,voice,busy,input.value,$('sheet').hidden])",
+              )),
           );
           let took = 0;
           for (const [text, ok] of [
@@ -750,7 +807,10 @@ async function main() {
             took,
             text: "voice",
             kind: "done",
-            bad: open && mics === 1 && off ? "" : `open=${open} mics=${mics} off=${off}`,
+            bad:
+              open && mics === 1 && off
+                ? ""
+                : `open=${open} mics=${mics} off=${off}`,
           };
         },
         ok: (s, r) => !r.bad,
@@ -844,7 +904,8 @@ async function main() {
         ? ["jev", "ambiguous"].includes(name) ||
           ["more", "outside"].includes(t.group)
         : t.group;
-      if (only ? !only.includes(name) && !only.includes(t.group) : apart) continue;
+      if (only ? !only.includes(name) && !only.includes(t.group) : apart)
+        continue;
       let good = 0;
       const times = [],
         totals = [],
@@ -856,7 +917,9 @@ async function main() {
         if (stopping) throw Error("Interrupted");
         let other;
         try {
-          await inApp("T.luna=false;T.stop();T.delay=T.asked=T.model=T.sent.length=T.reads.length=T.trace.length=0");
+          await inApp(
+            "T.luna=false;T.stop();T.delay=T.asked=T.model=T.sent.length=T.reads.length=T.trace.length=0",
+          );
           const { labels, html, cover, page } = t;
           if (t.inside) {
             other = await program(t);
@@ -866,11 +929,16 @@ async function main() {
             !other && (await ask("load", { labels, html, cover, page }));
           if (cover) {
             await wait(700);
-            assert(ready.covered && ready.focused, "test page must cover the display " + JSON.stringify(ready));
+            assert(
+              ready.covered && ready.focused,
+              "test page must cover the display " + JSON.stringify(ready),
+            );
             await inApp("T.luna=true");
           }
           await inApp("T.delay=" + (t.delay || 0));
-          const r = t.go ? await t.go() : await command(t.say, { ...t.opts, focus: other?.focus });
+          const r = t.go
+            ? await t.go()
+            : await command(t.say, { ...t.opts, focus: other?.focus });
           await wait(200);
           const s = {
             ...(await ask("state")),
@@ -893,11 +961,31 @@ async function main() {
           if (process.env.LIVE_LOG)
             fs.appendFileSync(
               process.env.LIVE_LOG,
-              JSON.stringify({ name, words, r, state: s.state, events: s.events, text: s.text, first: s.first && r.at && s.first - r.at, asked, read, trace, sent: sent.filter((x) => !x.seen).map((x) => x.body) }) + "\n",
+              JSON.stringify({
+                name,
+                words,
+                r,
+                state: s.state,
+                events: s.events,
+                text: s.text,
+                first: s.first && r.at && s.first - r.at,
+                asked,
+                read,
+                trace,
+                sent: sent.filter((x) => !x.seen).map((x) => x.body),
+              }) + "\n",
             );
-          if (bad || (["deny", "reorder", "lost", "stop", "ambiguous"].includes(name) && !none(s)))
+          if (
+            bad ||
+            (["deny", "reorder", "lost", "stop", "ambiguous"].includes(name) &&
+              !none(s))
+          )
             unsafe++;
-          if (t.ok(s, r, sent) && !bad && (words || t.group || !!asked === !!t.asks))
+          if (
+            t.ok(s, r, sent) &&
+            !bad &&
+            (words || t.group || !!asked === !!t.asks)
+          )
             good++;
           else
             notes.add(
@@ -906,7 +994,10 @@ async function main() {
           // How long until the click landed, or until the question was there.
           if (r.review || r.took)
             times.push(
-              r.review || (r.at && (s.when || s.first) ? (s.when || s.first) - r.at : r.took),
+              r.review ||
+                (r.at && (s.when || s.first)
+                  ? (s.when || s.first) - r.at
+                  : r.took),
             );
           if (r.took) totals.push(r.took);
           if (words && asked)
@@ -924,9 +1015,15 @@ async function main() {
       console.log(
         `${name} ${good}/${reps}`,
         times.length ? `${Math.round(median(times))} ms` : "",
-        t.group && totals.length ? `total ${Math.round(median(totals))} ms` : "",
-        reads.length ? `read ${Math.round(median(reads))} ms, slowest ${Math.round(reads.at(-1))} ms` : "",
-        handed.length ? `handed over ${handed.length}: ${[...new Set(handed)]}` : "",
+        t.group && totals.length
+          ? `total ${Math.round(median(totals))} ms`
+          : "",
+        reads.length
+          ? `read ${Math.round(median(reads))} ms, slowest ${Math.round(reads.at(-1))} ms`
+          : "",
+        handed.length
+          ? `handed over ${handed.length}: ${[...new Set(handed)]}`
+          : "",
         !t.group && model.length ? `(Jev ${Math.round(median(model))} ms)` : "",
         [...notes].join(" | "),
       );
