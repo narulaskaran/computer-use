@@ -89,9 +89,11 @@ function sameName(name: string, given = "") {
   const a = plain(name),
     b = plain(given);
   if (!a || !b || a === b) return true;
-  // Part of a number is another number.
-  const number = /^\p{N}+$/u;
-  if (number.test(a) || number.test(b)) return false;
+  // “Row 1” is the button 1, but a part of a number is another number.
+  const number = /^\p{N}+$/u,
+    numbers = (text: string): string[] => text.match(/\p{N}+/gu) ?? [];
+  if (number.test(a)) return numbers(given).includes(a);
+  if (number.test(b)) return numbers(name).includes(b);
   return a.includes(b) || b.includes(a);
 }
 
@@ -485,6 +487,22 @@ async function run(
     onlyOnce(item);
     return true;
   }
+  // Exactly the last few clicks again. That's what was done, not what is left.
+  // Bold twice is no longer bold.
+  function restated(plan: Plan) {
+    const steps = plan?.steps;
+    if (!Array.isArray(steps) || steps.length < 2) return false;
+    const lately = done.slice(-steps.length);
+    return (
+      lately.length === steps.length &&
+      steps.every((step, i) => {
+        const item = items.find((r) => r.id === step.id);
+        return (
+          step.do === "click" && !!item && lately[i].startsWith(clicked(item))
+        );
+      })
+    );
+  }
   // Why a plan can't be used, before anything in it runs.
   function broken(plan: Plan) {
     const steps = plan?.steps;
@@ -521,7 +539,7 @@ async function run(
     if (++plans > mostPlans) return { look: "too many plans" };
     let plan: Plan = await write(state, "plan");
     check();
-    if (finished(plan)) return complete();
+    if (finished(plan) || restated(plan)) return complete();
     let why = broken(plan);
     log?.({ plan, why });
     if (why) {

@@ -524,6 +524,18 @@ test("a plan has to call its target by the right name", async () => {
   ]);
 });
 
+test("a row number can be called a row", async () => {
+  const { host, log } = computer([[row("button", "1", 0, 10)]], [["several"]], {
+    plans: [
+      {
+        steps: [{ do: "click", name: "row 1", id: "e1", text: "" }],
+        complete: true,
+      },
+    ],
+  });
+  assert.equal((await textSteps("Pick the first row", host)).answer, "Done");
+  assert.deepEqual(log.wrote, [["plan", false]]);
+});
 test("a part of a number is another number", async () => {
   const keys = [row("button", "1", 0, 10), row("button", "2", 100, 10)];
   const step = (name, id) => ({ do: "click", name, id, text: "" });
@@ -599,4 +611,23 @@ test("a button is pressed as often as was asked, as long as that shows", async (
   other.host.noticed = () => assert.fail("a tab counted");
   other.host.quiet = () => "Next";
   await textSteps("Go on", other.host);
+});
+
+test("a plan that lists what was just done isn't done again", async () => {
+  const sheet = [row("button", "1", 0, 90), row("button", "Bold", 0, 10)];
+  const steps = [
+    { do: "click", name: "1", id: "e2", text: "" },
+    { do: "click", name: "Bold", id: "e1", text: "" },
+  ];
+  const { host, log } = computer([sheet], [["several"], ["several"]], {
+    plans: [
+      { steps, complete: false },
+      { steps, complete: true },
+    ],
+  });
+  assert.equal(
+    (await textSteps("Make the first row bold", host)).answer,
+    "Done",
+  );
+  assert.deepEqual(log.acts, ["click 1", "click Bold"]);
 });
