@@ -1316,3 +1316,122 @@ test("reading words first is a choice of its own", () => {
   assert.equal(setOption({}, "textFirst", true).textFirst, true);
   assert.throws(() => setOption({}, "textFirst", "yes"));
 });
+
+// Presses, scrolls and types on a page. Each entry of `screen` is a picture.
+function pushing(name, screens = {}) {
+  const at = { ...button, name };
+  let page = "page";
+  const made = setup({ snapshot: () => view(at) });
+  const { guard } = made;
+  guard.read = async () => page;
+  // Pictures are "page" or "page+ring", where the ring is on the button itself.
+  guard.beyond = (a, b, box) =>
+    box ? a.split("+")[0] !== b.split("+")[0] : a !== b;
+  const go = async (step, next = page) => {
+    guard.saw(page);
+    await guard.observe(page);
+    await guard.before(step, noop);
+    page = next;
+    await guard.after(step, false, { arrived: true });
+  };
+  const press = { ...click, ...screens };
+  return { ...made, go, press, show: (next) => (page = next), at };
+}
+const scroll = { action: "scroll", x: 500, y: 500, dy: 300 };
+const asked = (events) => events.filter((e) => e === "ask").length;
+
+test("a scroll doesn't make a press that showed nothing worth repeating", async () => {
+  const { go, press, events } = pushing("Join the newsletter");
+  // Only the button itself lights up.
+  await go(press, "page+ring");
+  await go(scroll, "further");
+  await assert.rejects(go(press), /no visible effect/);
+  assert.deepEqual(
+    [asked(events), events.filter((e) => e === "press").length],
+    [1, 1],
+  );
+});
+test("Enter doesn't press the button again either, and a key elsewhere is fine", async () => {
+  const { go, press } = pushing("Continue");
+  await go(press, "page+ring");
+  await assert.rejects(
+    go({ action: "press", text: "enter" }),
+    /no visible effect/,
+  );
+  const other = pushing("Continue");
+  await other.go(other.press, "page+ring");
+  await other.go({ action: "type", text: "Ada" }, "page+text");
+  await other.go({ action: "press", text: "enter" }, "sent");
+});
+test("a button that did something can be pressed again, but nobody pays or sends twice", async () => {
+  for (const [name, again] of [
+    ["Next", true],
+    ["Remove", true],
+    ["Pay", false],
+    ["Send", false],
+  ]) {
+    const { go, press, events } = pushing(name);
+    await go(press, "second");
+    const second = go(press, "third");
+    if (again) await second;
+    else await assert.rejects(second, /no visible effect/, name);
+    assert.equal(asked(events), again ? 2 : 1, name);
+  }
+});
+test("the next message can be sent, and the next bill paid", async () => {
+  const message = pushing("Send");
+  await message.go(message.press, "sent one");
+  await message.go({ action: "type", text: "And this" }, "typed");
+  await message.go(message.press, "sent two");
+  assert.equal(message.events.filter((e) => e === "press").length, 2);
+  const bill = pushing("Pay");
+  await bill.go(bill.press, "paid one");
+  await bill.go({ ...click, x: 100, y: 100 }, "next bill");
+  await bill.go(bill.press, "paid two");
+  assert.equal(bill.events.filter((e) => e === "press").length, 2);
+});
+test("a button that is called something else by now is another one", async () => {
+  const { go, press, at } = pushing("Follow");
+  await go(press, "page+ring");
+  at.name = "Following";
+  await go(press, "page");
+});
+test("a result that shows late counts for the button", async () => {
+  const { go, press, show } = pushing("Next");
+  await go(press, "page+ring");
+  show("second");
+  await go(press, "third");
+});
+test("the AI hears once that it pressed that already, then the request stops", async () => {
+  const { go, guard, press } = pushing("Join");
+  await go(press, "page+ring");
+  await go(scroll, "further");
+  const refused = () =>
+    go(press).then(
+      () => assert.fail("pressed twice"),
+      (error) => error,
+    );
+  assert.match(await guard.lookAgain(await refused()), /already pressed/);
+  assert.equal(guard.blocked, false);
+  // It has to look at a new picture before anything else.
+  await assert.rejects(guard.before(scroll, noop), /new screen/);
+  assert.equal(await guard.lookAgain(await refused()), null);
+  assert.equal(guard.blocked, true);
+  guard.reset();
+  await go(press, "done");
+});
+test("a press that got through isn't a failure, only its result is open", async () => {
+  const { go, guard, press } = pushing("Join");
+  await go(press);
+  assert.equal(guard.quiet, "Join");
+  assert(guard.unverified || guard.unverifiedClick);
+  guard.settled();
+  assert(!guard.unverified && !guard.unverifiedClick);
+  await assert.rejects(go(press), /no visible effect/);
+  // Nobody knows what a click on something without a name did.
+  const bare = setup({ snapshot: () => view() }).guard;
+  await bare.observe("before");
+  await bare.before(click, noop);
+  await bare.after(click, false);
+  assert.equal(bare.quiet, null);
+});

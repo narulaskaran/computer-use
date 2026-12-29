@@ -43,6 +43,8 @@ interface Result {
   answer?: string;
   // Why somebody has to look at the screen.
   look?: string;
+  // The button that was pressed without a sign of whether that worked.
+  once?: string;
   done: string[];
 }
 interface Host {
@@ -61,6 +63,10 @@ interface Host {
   ticked?(): void;
   // Something new appeared after a click.
   noticed?(): void;
+  // The button whose press got through while nothing on the screen changed.
+  quiet?(): string | null;
+  // The words did change, so that press worked.
+  confirmed?(): void;
   log?(entry: object): void;
 }
 // How sure it has to be of the kind of step, of its target, and that nothing is
@@ -260,7 +266,9 @@ const keys = /^(?:enter|tab|escape)$/;
 // Someone who sees the screen has to go on from here.
 class Look extends Error {}
 // Nobody should go on by themselves. The message is for the person.
-class Enough extends Error {}
+class Enough extends Error {
+  once: string;
+}
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function textSteps(
@@ -275,13 +283,13 @@ async function textSteps(
     if (error instanceof Look && host.alive())
       return { look: error.message, done };
     if (error instanceof Enough && host.alive())
-      return { answer: error.message, done };
+      return { answer: error.message, once: error.once, done };
     throw error;
   }
 }
 async function run(
   request: string,
-  { move, cost, alive, ticked, noticed, log, ...host }: Host,
+  { move, cost, alive, ticked, noticed, quiet, confirmed, log, ...host }: Host,
   earlier: object[],
   done: string[],
 ): Promise<Result> {
@@ -325,11 +333,29 @@ async function run(
         item.name === spent.name &&
         samePlace(item, spent)
       : spent && !done.at(-1)?.includes(brought);
-    if (repeated)
-      throw new Enough(
-        `I pressed ${spent!.name} once. Check whether it worked before trying again.`,
-      );
+    if (repeated) enough(spent!);
   }
+  function enough({ name }: Item): never {
+    throw Object.assign(
+      new Enough(
+        `I pressed ${name} once. Check whether it worked before trying again.`,
+      ),
+      { once: name },
+    );
+  }
+  // The picture shows nothing for the last press, but the words still can.
+  async function complete(): Promise<Partial<Result>> {
+    for (let left = 3; left && quiet?.(); left--) {
+      const now = describe(await read());
+      check();
+      // Only words. A button can get another place or look by being pressed.
+      if (told(now) !== told(items)) confirmed?.();
+      else if (left > 1) await pause(100);
+    }
+    return { answer: "Done" };
+  }
+  const told = (rows: Item[]) =>
+    JSON.stringify(rows.map((r) => [r.role, r.name, r.value, r.on]).toSorted());
   // True if something else took the place of what was there, as when a message
   // opens. A menu or a toolbar only adds to it.
   async function lookAgain() {
@@ -426,6 +452,16 @@ async function run(
   // the end and showed nothing, it isn't made again, and nobody else is asked to.
   function finished(plan: Plan) {
     const [step, ...more] = Array.isArray(plan?.steps) ? plan.steps : [];
+    const last = done.at(-1);
+    // Or it finds nothing more to do, without saying that this was all.
+    if (
+      ending &&
+      plan?.steps?.length === 0 &&
+      !question.test(request) &&
+      last?.startsWith("clicked") &&
+      last.endsWith(nothing)
+    )
+      return true;
     const item = items.find((r) => r.id === step?.id);
     if (
       !(plan?.complete === true || ending) ||
@@ -474,7 +510,7 @@ async function run(
     if (++plans > mostPlans) return { look: "too many plans" };
     let plan: Plan = await write(state, "plan");
     check();
-    if (finished(plan)) return { answer: "Done" };
+    if (finished(plan)) return complete();
     let why = broken(plan);
     log?.({ plan, why });
     if (why) {
@@ -534,7 +570,7 @@ async function run(
       )
         return ready(item);
     }
-    return plan.complete === true ? { answer: "Done" } : {};
+    return plan.complete === true ? complete() : {};
   }
 
   for (let round = 0; round < mostRounds; round++) {
@@ -607,7 +643,7 @@ async function run(
       if (!(await click(item!, kind === "click" ? "click" : "double_click")))
         return { ...ready(item!), done };
       ending = last.noul > 0.5;
-      if (last.noul >= sureEnd) return { answer: "Done", done };
+      if (last.noul >= sureEnd) return { ...(await complete()), done };
     } else {
       const result = await follow(state);
       if (result.look || result.answer) return { ...result, done };
@@ -631,7 +667,7 @@ class Requests {
   async ask(
     said: string,
     host: Host,
-  ): Promise<{ answer: string } | { message: string }> {
+  ): Promise<{ answer: string; once?: string } | { message: string }> {
     const earlier = this.list.slice(-3);
     // This stays if the next request interrupts it.
     const entry: Entry = {
@@ -639,7 +675,7 @@ class Requests {
       did: "interrupted by the next request, may be partly done",
     };
     this.list = [...earlier, entry];
-    const { answer, look, done } = await textSteps(
+    const { answer, look, once, done } = await textSteps(
       said,
       host,
       earlier.map(({ said, did }) => ({ said, did })),
@@ -648,7 +684,7 @@ class Requests {
     log(host, { look, answer });
     if (!look) {
       entry.did = did || "answered: " + answer;
-      return { answer: answer! };
+      return { answer: answer!, ...(once && { once }) };
     }
     const news = earlier.filter((e) => !e.told);
     for (const e of this.list) e.told = true;

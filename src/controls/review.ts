@@ -84,7 +84,9 @@ function region(frame, step, marker?, area?) {
 // A text box is small, so it gets what a click's patch gets.
 const few = 78;
 const pill = { width: 92, height: 52 };
-function patchMatches(old, current, step, area, win?) {
+// `except` is a control whose own look doesn't count, with the ring around it.
+const ring = 8;
+function patchMatches(old, current, step, area, win?, except?) {
   if (!old || !current) return false;
   if (old === current) return !decode(old).image.isEmpty();
   const { crop: a, full } = region(old, step, null, area),
@@ -108,6 +110,22 @@ function patchMatches(old, current, step, area, win?) {
       covered = (i) =>
         at.x + ((i / 4) % size.width) < w &&
         at.y + Math.floor(i / 4 / size.width) < h;
+  }
+  if (except) {
+    const at = placeOf(full, step, area) || { x: 0, y: 0 };
+    const own = placeOf(full, step, except);
+    const under = covered;
+    covered = (i) => {
+      const x = at.x + ((i / 4) % size.width),
+        y = at.y + Math.floor(i / 4 / size.width);
+      return (
+        under(i) ||
+        (x >= own.x - ring &&
+          y >= own.y - ring &&
+          x < own.x + own.width + ring &&
+          y < own.y + own.height + ring)
+      );
+    };
   }
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
   let different = 0;

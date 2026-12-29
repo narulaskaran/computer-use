@@ -327,6 +327,89 @@ test("words on the screen can finish a request, or say how far they got", async 
   assert.equal(asked[1], "Save it and close the other thing");
 });
 
+test("a press without a visible result is said plainly, and never made twice", async (t) => {
+  const pressed = [];
+  let answers,
+    said = [];
+  class Client {
+    constructor(_, callbacks) {
+      this.interrupt = callbacks.cancel;
+    }
+    async ask(text) {
+      assert.fail("handed over: " + text);
+    }
+    fail(message) {
+      assert.fail(message);
+    }
+    close() {}
+  }
+  const sure = (choice) => ({ choice, probabilities: { [choice]: 1 } });
+  const click = (last) => ({
+    next: sure("click"),
+    on: sure("e1"),
+    last: { noul: last },
+  });
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ answers: answers.shift() }),
+  );
+  const at = { x: 0, y: 0 };
+  const submit = loadCommand(
+    t,
+    Client,
+    { active: () => "editor", typing: () => false, move() {}, scroll() {} },
+    () => at,
+    {
+      platform: "darwin",
+      key: "sample",
+      review: "never",
+      config: { textFirst: true },
+      approve: async () => true,
+      media: () => "the same picture",
+      access: {
+        close() {},
+        run: async (method, options) => {
+          if (method === "press") return !!pressed.push("press");
+          if (method !== "snapshot") return true;
+          const words = pressed.length ? said : [];
+          return {
+            window: "w",
+            controls: [
+              {
+                id: "join",
+                role: "button",
+                name: "Join",
+                x: 100,
+                y: 400,
+                width: 100,
+                height: 40,
+              },
+            ],
+            ...(options.text && { text: words }),
+          };
+        },
+      },
+    },
+  );
+  t.after(submit.stop);
+  answers = [click(1)];
+  await submit({}, "Sign me up for that");
+  assert.deepEqual(pressed, ["press"]);
+  assert.equal(
+    submit.last().text,
+    "I pressed Join once. Check whether it worked before trying again.",
+  );
+
+  // The picture didn't change enough, but the words did.
+  pressed.length = 0;
+  said = [
+    { role: "text", name: "Welcome", x: 100, y: 500, width: 90, height: 20 },
+  ];
+  answers = [click(1)];
+  await submit({}, "Sign me up for that");
+  assert.deepEqual(pressed, ["press"]);
+  assert.equal(submit.last().text, "Done");
+});
+
 test("a late typed command failure cannot stop its replacement", async (t) => {
   const attempts = [];
   const errors = [];

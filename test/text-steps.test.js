@@ -538,3 +538,39 @@ test("a part of a number is another number", async () => {
   assert.equal((await textSteps("Type in twelve", host)).answer, "Done");
   assert.deepEqual(log.acts, ["click 1", "click 2"]);
 });
+
+test("a press without a visible result is read once more before anybody doubts it", async () => {
+  const join = row("button", "Join", 0, 10);
+  for (const [after, sure] of [
+    [[join, row("text", "Welcome", 0, 60)], true],
+    // Being pressed can move a button. That says nothing.
+    [[{ ...join, y: 12 }], false],
+  ]) {
+    const { host } = computer([[join], after], [["click", "Join", 0.95]]);
+    let quiet = "Join";
+    host.quiet = () => quiet;
+    host.confirmed = () => (quiet = null);
+    assert.equal((await textSteps("Sign me up", host)).answer, "Done");
+    assert.equal(quiet, sure ? null : "Join");
+  }
+});
+test("a plan with nothing left to do ends there, unless more was asked for", async () => {
+  const screen = [[row("button", "Join", 0, 10)]];
+  for (const [last, ended] of [
+    [0.6, true],
+    [0.3, false],
+  ]) {
+    const nothing = { steps: [], complete: false, answer: "" };
+    const { host, log } = computer(
+      screen,
+      [["click", "Join", last], ["several"]],
+      { plans: [nothing, nothing] },
+    );
+    const { answer, look } = await textSteps("Sign me up", host);
+    assert.deepEqual(
+      [answer, look],
+      ended ? ["Done", undefined] : [undefined, "no plan"],
+    );
+    assert.deepEqual(log.acts, ["click Join"]);
+  }
+});
