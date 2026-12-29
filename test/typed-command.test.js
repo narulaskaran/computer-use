@@ -258,14 +258,30 @@ test("words on the screen can finish a request, or say how far they got", async 
     );
   });
   const config = { textFirst: true };
+  const access = {
+    close() {},
+    run: async (method, options) => {
+      if (method === "press") return !!did.push("press");
+      if (method !== "snapshot") return true;
+      return {
+        window: "w",
+        controls: [button("Save", 100), button("Close", 300)],
+        ...(options.text && {
+          text: [{ ...field, name: "City", value }],
+          view: access.view,
+        }),
+      };
+    },
+  };
   const submit = loadCommand(
     t,
     Client,
     {
       active: () => "editor",
       typing: () => false,
-      move: (x, y) => (at = { x, y }),
+      move: (x, y) => (at = typeof x === "object" ? x : { x, y }),
       click: () => did.push("click"),
+      scroll: (dy) => did.push(`scroll ${dy} at ${at.x} ${at.y}`),
       type: (text) => {
         value += [text].flat().join("");
         did.push("type");
@@ -280,18 +296,7 @@ test("words on the screen can finish a request, or say how far they got", async 
       approve: async () => true,
       // Every input shows.
       media: () => "picture " + did.length,
-      access: {
-        close() {},
-        run: async (method, options) => {
-          if (method === "press") return !!did.push("press");
-          if (method !== "snapshot") return true;
-          return {
-            window: "w",
-            controls: [button("Save", 100), button("Close", 300)],
-            ...(options.text && { text: [{ ...field, name: "City", value }] }),
-          };
-        },
-      },
+      access,
     },
   );
   t.after(submit.stop);
@@ -305,6 +310,14 @@ test("words on the screen can finish a request, or say how far they got", async 
   await submit({}, "Save it and make the picture brighter");
   assert.match(asked[0], /The user said: “Save it and make the picture/);
   assert.match(asked[0], /Already done: clicked button "Save"/);
+
+  // The pointer rests somewhere else, but the page in use has to scroll.
+  access.view = { x: 500, y: 200, width: 400, height: 400 };
+  at = { x: 5, y: 5 };
+  decisions.push({ next: sure("down"), on: sure("none"), last: { noul: 1 } });
+  await submit({}, "Show me what comes further below here");
+  assert.equal(did.at(-1), "scroll 320 at 700 400");
+  delete access.view;
 
   // Off means that nothing on the screen goes anywhere new.
   config.textFirst = false;

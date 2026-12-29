@@ -28,7 +28,8 @@ interface Choice {
   probabilities: Record<string, number>;
 }
 interface Plan {
-  steps?: { do: string; id: string; text: string }[];
+  // `name` is what the writer thinks that `id` is.
+  steps?: { do: string; name?: string; id: string; text: string }[];
   complete?: boolean;
   answer?: string;
 }
@@ -56,6 +57,10 @@ interface Host {
   // What a click on this could cost, or null.
   cost(item: Item): string | null;
   alive(): boolean;
+  // A box was ticked, as its own state says, even if the page drew a new one.
+  ticked?(): void;
+  // Something new appeared after a click.
+  noticed?(): void;
   log?(entry: object): void;
 }
 // How sure it has to be of the kind of step, of its target, and that nothing is
@@ -63,11 +68,24 @@ interface Host {
 const sureKind = 0.55,
   sureTarget = 0.8,
   sureEnd = 0.85,
+  sureFinished = 0.7,
   sureWanted = 0.5;
 const mostRounds = 12,
   mostPlans = 4,
   mostSteps = 12,
   mostChoices = 200;
+
+const brought = "new on the screen: ",
+  moved = "the page moved";
+// Row e12 isn't the button 12. A writer that mixes them up still says rightly
+// what it wants to press.
+const plain = (name: string) =>
+  name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+function sameName(name: string, given = "") {
+  const a = plain(name),
+    b = plain(given);
+  return !a || !b || a.includes(b) || b.includes(a);
+}
 
 const middle = (r: Row) => r.y + r.h / 2;
 const sameLine = (a: Row, b: Row, by = 8) =>
@@ -237,6 +255,9 @@ const keys = /^(?:enter|tab|escape)$/;
 
 // Someone who sees the screen has to go on from here.
 class Look extends Error {}
+// Nobody should go on by themselves. The message is for the person.
+class Enough extends Error {}
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function textSteps(
   request: string,
@@ -249,12 +270,14 @@ async function textSteps(
   } catch (error) {
     if (error instanceof Look && host.alive())
       return { look: error.message, done };
+    if (error instanceof Enough && host.alive())
+      return { answer: error.message, done };
     throw error;
   }
 }
 async function run(
   request: string,
-  { move, cost, alive, log, ...host }: Host,
+  { move, cost, alive, ticked, noticed, log, ...host }: Host,
   earlier: object[],
   done: string[],
 ): Promise<Result> {
@@ -284,6 +307,25 @@ async function run(
   const justClicked = (item?: Item) =>
     !!item && !!done.at(-1)?.startsWith(clicked(item));
   const clicked = (item: Item) => `clicked ${item.role} "${item.name}"`;
+  // The last click that paid, sent or deleted, until something else is done. A
+  // page that shows nothing for it invites a second one, and so does Enter,
+  // which presses the same button again.
+  let spent: Item | null = null;
+  const nothing = "nothing new appeared";
+  // Whether that click was more likely than not the end of it all.
+  let ending = false;
+  function onlyOnce(item?: Item) {
+    const repeated = item
+      ? spent &&
+        item.role === spent.role &&
+        item.name === spent.name &&
+        samePlace(item, spent)
+      : spent && !done.at(-1)?.includes(brought);
+    if (repeated)
+      throw new Enough(
+        `I pressed ${spent!.name} once. Check whether it worked before trying again.`,
+      );
+  }
   // True if something else took the place of what was there, as when a message
   // opens. A menu or a toolbar only adds to it.
   async function lookAgain() {
@@ -293,22 +335,33 @@ async function run(
     const fresh = compare(old, items).filter((r) => r.name);
     const gone = old.filter((r) => r.name && !again(items, r)).length;
     const turned = gone >= 3 && fresh.length > 0;
+    if (fresh.length && done.at(-1)?.startsWith("clicked")) noticed?.();
     if (!done.length || done.at(-1)!.includes(" → ")) return turned;
+    // Equal paragraphs look the same further down.
+    const slid =
+      done.at(-1)!.startsWith("scroll") &&
+      old.some((r) => {
+        const now = r.name && again(items, r);
+        return !now || !samePlace(now, r);
+      });
     done[done.length - 1] +=
       " → " +
       (fresh.length
-        ? "new on the screen: " +
+        ? brought +
           fresh
             .slice(0, 8)
             .map((r) => r.name.slice(0, 40))
             .join(", ")
-        : "nothing new appeared");
+        : slid
+          ? moved
+          : nothing);
     return turned;
   }
   // False if they never asked for what this click would do.
   async function click(item: Item, action: "click" | "double_click" = "click") {
     const effect = cost(item) ?? "none";
     if (effect !== "none") {
+      onlyOnce(item);
       const { asked } = await decide(
         {
           request,
@@ -319,41 +372,95 @@ async function run(
         },
         wantsEffect,
       );
+      log?.({ asked, item: item.name });
       if (!(asked?.noul >= sureWanted)) return false;
     }
     check();
     await act([{ action, item, effect }]);
     check();
     done.push(clicked(item));
+    spent = effect === "none" ? null : item;
+    ending = false;
+    if (item.on != null && ticked) {
+      const now = again(describe(await read()), item);
+      check();
+      if (now && samePlace(now, item) && now.on === !item.on) ticked();
+    }
     return true;
+  }
+  // Some boxes refuse what is typed. Nothing may be sent, or called done, on the
+  // strength of words that aren't there.
+  async function landed(item: Item) {
+    for (let left = 4; ; left--) {
+      const now = again(describe(await read()), item);
+      check();
+      if (now?.value !== "") return;
+      if (!left) throw new Look("the text isn’t there");
+      await pause(60);
+    }
+  }
+  const places = async () => {
+    const rows = await read();
+    check();
+    return JSON.stringify(rows.map(({ name, x, y }) => [name, x, y]));
+  };
+  // A page can glide on after the scroll was sent, and Chrome says where things
+  // are a moment after it drew them there. At the end nothing moves at all.
+  async function still(was: string) {
+    let last = was;
+    for (let left = 12; left; left--) {
+      const now = await places();
+      if (now === last && now !== was) return;
+      last = now;
+      await pause(50);
+    }
   }
   const ready = (item: Item) => ({
     answer: `Ready. I didn’t press ${item.name}.`,
   });
+  // A plan can name only the click that was just made. If that click was to be
+  // the end and showed nothing, it isn't made again, and nobody else is asked to.
+  function finished(plan: Plan) {
+    const [step, ...more] = Array.isArray(plan?.steps) ? plan.steps : [];
+    const item = items.find((r) => r.id === step?.id);
+    if (
+      !(plan?.complete === true || ending) ||
+      more.length ||
+      step?.do !== "click" ||
+      !justClicked(item) ||
+      !done.at(-1)!.endsWith(nothing)
+    )
+      return false;
+    onlyOnce(item);
+    return true;
+  }
   // Why a plan can't be used, before anything in it runs.
   function broken(plan: Plan) {
     const steps = plan?.steps;
     if (!Array.isArray(steps)) return "no plan";
     // “I can’t see that” is no answer when they asked for something to be done.
+    // Once something was done, there can be nothing left to do.
     if (!steps.length)
-      return plan.answer && question.test(request) ? null : "no plan";
+      return (plan.answer && question.test(request)) ||
+        (plan.complete === true && done.some((d) => /^(?:click|typ)/.test(d)))
+        ? null
+        : "no plan";
     for (const step of steps) {
       if (step.do === "press") {
         if (!keys.test(step.text)) return "unknown key";
         continue;
       }
       const item = items.find((r) => r.id === step.id);
-      if (!item) return "unknown target";
+      if (!item || !sameName(item.name, step.name)) return "unknown target";
       if (step.do === "fill" && (item.role !== "textbox" || !step.text?.trim()))
         return "not a field";
     }
     const [{ id, do: first }] = steps;
-    if (
-      first.includes("click") &&
-      steps.length === 1 &&
-      justClicked(items.find((r) => r.id === id))
-    )
+    const item = items.find((r) => r.id === id);
+    if (first.includes("click") && steps.length === 1 && justClicked(item)) {
+      onlyOnce(item);
       return "repeats itself";
+    }
     return null;
   }
   // Several steps from one answer. Each target is found again on the newest
@@ -363,6 +470,7 @@ async function run(
     if (++plans > mostPlans) return { look: "too many plans" };
     let plan: Plan = await write(state, "plan");
     check();
+    if (finished(plan)) return { answer: "Done" };
     let why = broken(plan);
     log?.({ plan, why });
     if (why) {
@@ -373,7 +481,10 @@ async function run(
     }
     if (why) return { look: why };
     let steps = plan.steps!.slice(0, mostSteps);
-    if (!steps.length) return { answer: plan.answer };
+    if (!steps.length)
+      return {
+        answer: (question.test(request) && plan.answer) || "Done",
+      };
     const shown = items;
     // It sometimes begins with what is already done.
     const find = (id: string) => shown.find((r) => r.id === id);
@@ -386,6 +497,7 @@ async function run(
     for (const [n, step] of steps.entries()) {
       if (step.do === "press") {
         const effect = step.text === "enter" ? "unknown" : "none";
+        if (effect !== "none") onlyOnce();
         await act([{ action: "press", text: step.text, effect }]);
         check();
         done.push("pressed " + step.text);
@@ -408,6 +520,8 @@ async function run(
         done.push(
           `typed "${text.slice(0, 80)}" into ${item.name || "a field"}`,
         );
+        spent = null;
+        await landed(item);
       } else if (
         !(await click(
           item,
@@ -438,8 +552,9 @@ async function run(
     log?.({ next, on, last });
     const item = items.find((r) => r.id === on.choice);
     const sureOf = (n: number) => !!item && on.probabilities[on.choice] >= n;
+    const least = next.choice === "finished" ? sureFinished : sureKind;
     const kind =
-      next.probabilities[next.choice] >= sureKind ? next.choice : "several";
+      next.probabilities[next.choice] >= least ? next.choice : "several";
     if (kind === "finished" && done.length) return { answer: "Done", done };
     if (kind === "answer") {
       const { answer } =
@@ -463,13 +578,20 @@ async function run(
     }
     if (moves[kind]) {
       const command = moves[kind];
-      if (done.at(-1)?.startsWith(command))
+      // A long page takes more than one scroll, as long as each shows more.
+      const lately = done.at(-1);
+      if (
+        lately?.startsWith(command) &&
+        !(kind === "down" && !lately.endsWith(nothing))
+      )
         return { look: "repeats itself", done };
+      const goesOn = kind === "down" && last.noul < sureKind;
+      const was = goesOn ? await places() : "";
       await move(command);
       check();
       done.push(command);
-      if (kind !== "down" || last.noul >= sureKind)
-        return { answer: "Done", done };
+      if (!goesOn) return { answer: "Done", done };
+      await still(was);
       await lookAgain();
       continue;
     }
@@ -480,6 +602,7 @@ async function run(
     ) {
       if (!(await click(item!, kind === "click" ? "click" : "double_click")))
         return { ...ready(item!), done };
+      ending = last.noul > 0.5;
       if (last.noul >= sureEnd) return { answer: "Done", done };
     } else {
       const result = await follow(state);
