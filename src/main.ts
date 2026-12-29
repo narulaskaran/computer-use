@@ -235,6 +235,7 @@ function startDesktop() {
     approve,
     difference,
     patchMatches,
+    besides,
     leftText,
     movement,
     reviewing,
@@ -804,8 +805,9 @@ function startDesktop() {
         area,
         mac && windowOnly.active && windowOnly.pin?.frame,
       ),
-    beyond: (old, now, box) =>
-      !patchMatches(old, now, { action: "wait" }, undefined, undefined, box),
+    beyond: (old, now, except) =>
+      !patchMatches(old, now, { action: "wait" }, undefined, undefined, except),
+    besides,
     leftText,
     movement,
   });
@@ -4484,10 +4486,6 @@ function startDesktop() {
       ticked: () => guard.ticked(),
       noticed: () => guard.noticed(),
       quiet: () => guard.quiet,
-      confirmed: () => {
-        guard.noticed();
-        guard.settled();
-      },
     });
     const result = await asking.catch((error) => {
       check();

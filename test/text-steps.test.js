@@ -270,7 +270,7 @@ test("a harmless click that showed nothing isn't handed on to be made again", as
     assert.equal((await textSteps("Join the letter", host)).answer, "Done");
     assert.deepEqual(log.acts, ["click Join"]);
   }
-  // Something did change, so a second click can be what they want.
+  // Something did change, so a second click is what they want.
   const moved = computer(
     [...stays, [...stays[0], row("text", "Song 2", 10, 90)]],
     [...twice],
@@ -278,10 +278,8 @@ test("a harmless click that showed nothing isn't handed on to be made again", as
       plans: Array(2).fill(plan([click("e1")], true)),
     },
   );
-  assert.equal(
-    (await textSteps("Skip two songs", moved.host)).look,
-    "repeats itself",
-  );
+  assert.equal((await textSteps("Skip two songs", moved.host)).answer, "Done");
+  assert.deepEqual(moved.log.acts, ["click Join", "click Join"]);
 });
 
 test("a box counts as ticked only if its own state says so", async () => {
@@ -549,7 +547,7 @@ test("a press without a visible result is read once more before anybody doubts i
     const { host } = computer([[join], after], [["click", "Join", 0.95]]);
     let quiet = "Join";
     host.quiet = () => quiet;
-    host.confirmed = () => (quiet = null);
+    host.noticed = () => (quiet = null);
     assert.equal((await textSteps("Sign me up", host)).answer, "Done");
     assert.equal(quiet, sure ? null : "Join");
   }
@@ -573,4 +571,32 @@ test("a plan with nothing left to do ends there, unless more was asked for", asy
     );
     assert.deepEqual(log.acts, ["click Join"]);
   }
+});
+
+test("a button is pressed as often as was asked, as long as that shows", async () => {
+  const next = row("button", "Next", 0, 10);
+  const pages = ["One", "Two", "Three", "Four"].map((name) => [
+    next,
+    row("text", name, 0, 60),
+  ]);
+  const { host, log } = computer(pages, [
+    ["click", "Next"],
+    ["click", "Next"],
+    ["click", "Next", 0.95],
+  ]);
+  let noticed = 0;
+  host.noticed = () => noticed++;
+  assert.equal((await textSteps("Go to the last page", host)).answer, "Done");
+  assert.deepEqual(log.acts, ["click Next", "click Next", "click Next"]);
+  assert.equal(noticed, 2);
+
+  // A tab that says how much memory it needs is no result.
+  const tab = (name) => [next, row("tab", name, 0, 0)];
+  const other = computer(
+    [tab("Tour"), tab("Tour, 210 MB")],
+    [["click", "Next", 0.95]],
+  );
+  other.host.noticed = () => assert.fail("a tab counted");
+  other.host.quiet = () => "Next";
+  await textSteps("Go on", other.host);
 });

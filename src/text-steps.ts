@@ -65,8 +65,6 @@ interface Host {
   noticed?(): void;
   // The button whose press got through while nothing on the screen changed.
   quiet?(): string | null;
-  // The words did change, so that press worked.
-  confirmed?(): void;
   log?(entry: object): void;
 }
 // How sure it has to be of the kind of step, of its target, and that nothing is
@@ -289,7 +287,7 @@ async function textSteps(
 }
 async function run(
   request: string,
-  { move, cost, alive, ticked, noticed, quiet, confirmed, log, ...host }: Host,
+  { move, cost, alive, ticked, noticed, quiet, log, ...host }: Host,
   earlier: object[],
   done: string[],
 ): Promise<Result> {
@@ -316,8 +314,11 @@ async function run(
     if (!alive()) throw Error("Cancelled");
   };
   // What happened to this control last, if it was the last thing that happened.
+  // “Next” on a page that went on is another step.
   const justClicked = (item?: Item) =>
-    !!item && !!done.at(-1)?.startsWith(clicked(item));
+    !!item &&
+    !!done.at(-1)?.startsWith(clicked(item)) &&
+    !done.at(-1)!.includes(" → " + brought);
   const clicked = (item: Item) => `clicked ${item.role} "${item.name}"`;
   // The last click that paid, sent or deleted, until something else is done. A
   // page that shows nothing for it invites a second one, and so does Enter,
@@ -349,13 +350,18 @@ async function run(
       const now = describe(await read());
       check();
       // Only words. A button can get another place or look by being pressed.
-      if (told(now) !== told(items)) confirmed?.();
+      if (told(now) !== told(items)) noticed?.();
       else if (left > 1) await pause(100);
     }
     return { answer: "Done" };
   }
   const told = (rows: Item[]) =>
-    JSON.stringify(rows.map((r) => [r.role, r.name, r.value, r.on]).toSorted());
+    JSON.stringify(
+      rows
+        .filter((r) => r.role !== "tab")
+        .map((r) => [r.role, r.name, r.value, r.on])
+        .toSorted(),
+    );
   // True if something else took the place of what was there, as when a message
   // opens. A menu or a toolbar only adds to it.
   async function lookAgain() {
@@ -365,7 +371,12 @@ async function run(
     const fresh = compare(old, items).filter((r) => r.name);
     const gone = old.filter((r) => r.name && !again(items, r)).length;
     const turned = gone >= 3 && fresh.length > 0;
-    if (fresh.length && done.at(-1)?.startsWith("clicked")) noticed?.();
+    // A tab can say how much memory its page needs.
+    if (
+      fresh.some((r) => r.role !== "tab") &&
+      done.at(-1)?.startsWith("clicked")
+    )
+      noticed?.();
     if (!done.length || done.at(-1)!.includes(" → ")) return turned;
     // Equal paragraphs look the same further down.
     const slid =

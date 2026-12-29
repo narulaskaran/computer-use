@@ -84,8 +84,54 @@ function region(frame, step, marker?, area?) {
 // A text box is small, so it gets what a click's patch gets.
 const few = 78;
 const pill = { width: 92, height: 52 };
-// `except` is a control whose own look doesn't count, with the ring around it.
+// Whether a pixel is in none of these controls, or in the ring around one.
 const ring = 8;
+function outside(full, boxes) {
+  const places = boxes.map((box) => placeOf(full, null, box));
+  return (x, y) =>
+    !places.some(
+      (p) =>
+        x >= p.x - ring &&
+        y >= p.y - ring &&
+        x < p.x + p.width + ring &&
+        y < p.y + p.height + ring,
+    );
+}
+// Whether something changed on the line of a button, such as the number next to
+// a “+” or the name of the row it belongs to. That can be a single digit, which
+// is too little for a whole screen. A caret is narrower. `except` has the
+// controls whose own look doesn't count.
+function besides(old, current, box, except) {
+  if (!old || !current || old === current) return false;
+  const reach = 350,
+    left = Math.max(0, box.x - reach);
+  const line = {
+    x: left,
+    y: Math.max(0, box.y - 5),
+    w: Math.min(1000, box.x + box.w + reach) - left,
+    h: box.h + 10,
+  };
+  const { crop: a, full } = region(old, null, null, line),
+    { crop: b } = region(current, null, null, line);
+  const { width } = a.getSize();
+  const first = a.toBitmap(),
+    second = b.toBitmap();
+  if (!first.length || first.length !== second.length) return false;
+  const at = placeOf(full, null, line);
+  const counts = outside(full, except);
+  const columns = new Set();
+  let pixels = 0;
+  for (let i = 0; i < first.length; i += 4) {
+    if (!differs(first, second, i)) continue;
+    const x = (i / 4) % width;
+    if (!counts(at.x + x, at.y + Math.floor(i / 4 / width))) continue;
+    pixels++;
+    columns.add(x);
+    if (pixels >= 20 && columns.size >= 5) return true;
+  }
+  return false;
+}
+// `except` has controls whose own look doesn't count.
 function patchMatches(old, current, step, area, win?, except?) {
   if (!old || !current) return false;
   if (old === current) return !decode(old).image.isEmpty();
@@ -111,21 +157,16 @@ function patchMatches(old, current, step, area, win?, except?) {
         at.x + ((i / 4) % size.width) < w &&
         at.y + Math.floor(i / 4 / size.width) < h;
   }
-  if (except) {
+  if (except?.length) {
     const at = placeOf(full, step, area) || { x: 0, y: 0 };
-    const own = placeOf(full, step, except);
+    const own = outside(full, except);
     const under = covered;
-    covered = (i) => {
-      const x = at.x + ((i / 4) % size.width),
-        y = at.y + Math.floor(i / 4 / size.width);
-      return (
-        under(i) ||
-        (x >= own.x - ring &&
-          y >= own.y - ring &&
-          x < own.x + own.width + ring &&
-          y < own.y + own.height + ring)
+    covered = (i) =>
+      under(i) ||
+      !own(
+        at.x + ((i / 4) % size.width),
+        at.y + Math.floor(i / 4 / size.width),
       );
-    };
   }
   // Ignore small JPEG fluctuations and a blinking caret, not a new button.
   let different = 0;
@@ -527,6 +568,7 @@ function approve(
 export = {
   approve,
   patchMatches,
+  besides,
   difference,
   leftText,
   movement,

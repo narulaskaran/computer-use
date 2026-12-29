@@ -1325,8 +1325,8 @@ function pushing(name, screens = {}) {
   const { guard } = made;
   guard.read = async () => page;
   // Pictures are "page" or "page+ring", where the ring is on the button itself.
-  guard.beyond = (a, b, box) =>
-    box ? a.split("+")[0] !== b.split("+")[0] : a !== b;
+  guard.beyond = (a, b, except) =>
+    except?.length ? a.split("+")[0] !== b.split("+")[0] : a !== b;
   const go = async (step, next = page) => {
     guard.saw(page);
     await guard.observe(page);
@@ -1434,4 +1434,42 @@ test("a press that got through isn't a failure, only its result is open", async 
   await bare.before(click, noop);
   await bare.after(click, false);
   assert.equal(bare.quiet, null);
+});
+
+test("a small change next to a button counts, but not for paying again", async () => {
+  for (const [name, again] of [
+    ["+", true],
+    ["Delete", true],
+    ["Pay", false],
+  ]) {
+    const { go, guard, press, events } = pushing(name);
+    // Too little for the picture as a whole: a 3 that turned into a 4.
+    guard.patchMatches = guard.patchMatches && (() => true);
+    guard.beyond = () => false;
+    guard.besides = (a, b) => a !== b;
+    await go(press, "4");
+    assert.equal(guard.unverified || guard.unverifiedClick, false, name);
+    if (!again) await assert.rejects(go(press, "5"), /no visible effect/);
+    else {
+      await go(press, "5");
+      // Now nothing changes any more.
+      await go(press);
+      await assert.rejects(go(press), /no visible effect/);
+    }
+    assert.equal(
+      events.filter((e) => e === "press").length,
+      again ? 3 : 1,
+      name,
+    );
+  }
+});
+test("new words after a press allow the next one", async () => {
+  const { go, guard, press } = pushing("+");
+  await go(press);
+  await assert.rejects(go(press), /no visible effect/);
+  guard.reset();
+  await go(press);
+  guard.noticed();
+  assert(!guard.unverified && !guard.unverifiedClick);
+  await go(press);
 });

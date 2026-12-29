@@ -221,6 +221,9 @@ interface Push {
   state: unknown;
   point: any;
   box?: object | null;
+  // The controls whose own look says nothing about a result: this one, the other
+  // buttons and the text box that had the keyboard. A ring moves between them.
+  except: object[];
   kind: string | null;
   // It got through to the app.
   sent?: boolean;
@@ -231,6 +234,12 @@ interface Push {
   // The picture from before, while a late result can still show.
   frame?: string | null;
 }
+const boxOf = (item) => ({
+  x: item.left,
+  y: item.top,
+  w: item.w,
+  h: item.h,
+});
 const stateOf = (item) => item?.target.control.state ?? null;
 class Guard {
   declare reviewMode: () => "all" | "matters" | "never";
@@ -248,7 +257,13 @@ class Guard {
   declare pushed: Push[];
   declare pushing: Push | null;
   declare refused: number;
-  declare beyond: (old: string, now: string, box?: object | null) => boolean;
+  declare beyond: (old: string, now: string, except?: object[]) => boolean;
+  declare besides: (
+    old: string,
+    now: string,
+    box: object,
+    except: object[],
+  ) => boolean;
   // The middle of the web page that was read last, and how high it shows.
   declare viewed: { x: number; y: number; height: number } | null;
   declare blocked: boolean;
@@ -310,7 +325,9 @@ class Guard {
     approve,
     patchMatches,
     // Whether anything but that box looks different.
-    beyond = (old, now, _box?: object | null) => old !== now,
+    beyond = (old, now, _except?: object[]) => old !== now,
+    // Whether something on the line of that button does.
+    besides = (..._: unknown[]): boolean => false,
     leftText = (old, now, area, _text?: string) =>
       !patchMatches(old, now, { action: "type" }, area),
     movement,
@@ -343,6 +360,7 @@ class Guard {
       approve,
       patchMatches,
       beyond,
+      besides,
       leftText,
       movement,
       scrollChanged,
@@ -488,13 +506,16 @@ class Guard {
     this.reason = this.retry = this.retryPoint = this.awaited = null;
     this.stalled = [];
   }
-  // New words came up right after a click, so it did something. The same click
-  // still isn't repeated, but it's no longer one of several that led nowhere.
+  // New words came up right after a click, so it did something, also if that was
+  // too small for a picture.
   noticed() {
     if (this.lost || this.strayed) return;
     this.stalled = [];
     const last = this.pushed.at(-1);
-    if (last?.latest) last.shown = true;
+    if (!last?.latest) return;
+    last.shown = true;
+    if (this.reason === "click") this.settled();
+    this.retry = this.retryPoint = null;
   }
   // The name of the button that was pressed last, if the press got through and
   // only its result is in doubt. Then there's nothing to stop for.
@@ -929,7 +950,7 @@ class Guard {
   // An app can react after the time it was given. Its result still counts then.
   notice(frame) {
     const push = this.pushed.at(-1);
-    if (push?.frame && this.beyond(push.frame, frame, push.box)) {
+    if (push?.frame && this.beyond(push.frame, frame, push.except)) {
       push.shown = true;
       push.frame = null;
     }
@@ -1102,7 +1123,11 @@ class Guard {
             name: item?.name ?? "",
             state: stateOf(item),
             point: signature(step),
-            box: item && { x: item.left, y: item.top, w: item.w, h: item.h },
+            box: item && boxOf(item),
+            except: [
+              ...((await observation?.map) ?? []).map(boxOf),
+              (await observation?.focus)?.field,
+            ].filter(Boolean),
             kind,
             latest: true,
           }
@@ -1868,9 +1893,16 @@ class Guard {
       unconfirmed = matches !== true;
     }
     if (push) {
+      // Right next to the button, a small change is enough.
+      const besides =
+        !!push.sent &&
+        !!push.box &&
+        this.besides(earlier, frame, push.box, push.except);
+      if (besides) same = false;
       push.shown =
+        besides ||
         (expected != null && !unconfirmed) ||
-        this.beyond(earlier, frame, push.box);
+        this.beyond(earlier, frame, push.except);
       // An app can also react later, so compare again then.
       if (!push.shown) push.frame = earlier;
       // Something else happened, so an earlier button may be needed once more.
