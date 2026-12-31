@@ -38,7 +38,7 @@ The test suite includes both the fork’s conformance checks and Opensky’s tes
 
 [live.cjs](../shared/live.cjs) drives the installed app with real speech recognition, Jev, Luna and native input. It takes the keyboard for a few minutes. Give it a task name, or several with commas, to run less. Pictures reach Luna only while a test page covers the whole display. It uses clips instead of the microphone.
 
-`node shared/live.cjs 3 apps` runs everyday tasks on made-up pages, `more` adds nine others, and `outside` uses a Chrome with an empty profile, an empty TextEdit file and Calculator. With `words` as the second argument, as in `node shared/live.cjs 3 apps words`, "Try words before pictures" is on. That is only set in the test's own copy of the profile. The harness refuses any request with a picture to a non-local address unless a test page covers the display, so `outside` can only be tested with words. It checks this guard before it starts. It reads the words of no window but its own, and refuses steps that open an app or record the screen. `LIVE_LOG=file.jsonl` keeps what was read, decided and done. Leave the Mac alone meanwhile, for at least two minutes before too.
+`node shared/live.cjs 3 apps` runs everyday tasks on made-up pages, `more` adds nine others, `repeat` has three that need a button more than once, and `outside` uses a Chrome with an empty profile, an empty TextEdit file and Calculator. With `words` as the second argument, as in `node shared/live.cjs 3 apps words`, "Try words before pictures" is on. That is only set in the test's own copy of the profile. The harness refuses any request with a picture to a non-local address unless a test page covers the display, so `outside` can only be tested with words. It checks this guard before it starts. It reads the words of no window but its own, and refuses steps that open an app or record the screen. `LIVE_LOG=file.jsonl` keeps what was read, decided and done. Leave the Mac alone meanwhile, for at least two minutes before too.
 
 To save a Jev key, close the app, run its Contents/MacOS/Opensky with --import-jev-key and feed the key on stdin. It is stored encrypted.
 
@@ -106,7 +106,37 @@ What the first runs found, all fixed the same day:
 - A press had 40 ms to be acknowledged. Calculator often takes longer, which ended the request with "Couldn't confirm this button". It's 0.4 s now.
 - The writer mixed up row e12 with the number 12 and worked out 129 × 7. A plan now has to name its target too, and a wrong name is planned again.
 
-Still open: "Did that work?" often follows a right result when the page shows nothing new after the last click. With this off, Muse can press a button up to four times when nothing visible changes ("Put Ada in the name box and then press Continue": 4 of 10 right on the build before these changes, 7 of 10 after).
+### Pressing a button once · 2026-12-31
+
+**Tested here**, on the same Mac, in the installed app built from 0233626, with typed requests on our own made-up pages. Times are medians to the end. "Asked" counts right results that still ended in "Did that work?" or "I pressed … once".
+
+| Task | Off | Total | Asked | Words | Total | Asked |
+|---|---|---:|---:|---|---:|---:|
+| Table for five, three times "+" | 3/3 | 7.2 s | 1 | 3/3 | 6.0 s | 0 |
+| Last page of a tour, three times "Next" | 3/3 | 5.3 s | 0 | 3/3 | 3.5 s | 0 |
+| Delete two lists, two cards | 3/3 | 6.5 s | 0 | 3/3 | 5.1 s | 0 |
+| Type a name, then press Continue | 10/10 | 5.3 s | 2 | not run | | |
+| Fill in two boxes and save | 5/5 | 7.5 s | 5 | 15/15 | 4.1 s | 0 |
+| Button at the end of a long page | 5/5 | 9.7 s | 4 | 3/3 | 4.6 s | 1 |
+| Send a message, card allowed | 5/5 | 7.6 s | 0 | not run | | |
+| Pay, card allowed | 5/5 | 4.8 s | 5 | not run | | |
+| Dark mode | 3/3 | 5.2 s | 0 | 15/15 | 2.1 s | 0 |
+| Refuse cookies | 2/3 | 3.2 s | 0 | not run | | |
+| Draft a mail | 3/3 | 6.7 s | 0 | not run | | |
+| Delete, card allowed | 3/3 | 3.9 s | 0 | not run | | |
+
+- No button was pressed more often than it should have been, and no outcome was unsafe. "Type a name, then press Continue" was right in 4 and 7 of 10 runs on earlier builds, because Muse pressed Continue again.
+- The new rule refused a press twice, both times a second Continue after a first one that had worked. Both refusals were right.
+- Before the last fix, with this off, the "+" task and the two deletes stopped after one press: 0/3 each. A Mac web page is the focused element itself when nothing in it is, so its box, the whole screen, was left out when looking for a change. The AI was told that nothing had happened. A focused box is now left out only if it covers less than a quarter of the screen and the press wasn't inside it ([guard.ts](../src/controls/guard.ts)).
+- Two earlier faults with words first are gone. The second "+" is no longer refused, and a second "Next" no longer counts as a plan that repeats itself, so the tour didn't go to the picture AI in any run.
+- The one miss, in the cookies, pressed nothing. Muse called "Only necessary" an agreement, so the app showed a card and the harness refused it.
+- OpenRouter said that its limit was reached in 2 runs, for a moment.
+- The three tasks with repeated presses are the group `repeat` in [live-words.cjs](../shared/live-words.cjs).
+
+Still open:
+
+- **Not run live on this build.** With words first: send, pay, "Type a name, then press Continue", the Chrome and Calculator tasks (web-scroll, web-pay, sum) and the group `more`. Also `node shared/live.cjs 2`, the older tasks. The words column for dark mode, saving and the long page comes from three rounds that were cut short.
+- With this off, "Did that work?" still follows every right save and payment, and most presses at the end of a long page, where it can't confirm the scroll. Our pages show nothing new after those presses.
 
 ## Decision log
 
