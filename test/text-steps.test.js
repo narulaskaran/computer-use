@@ -270,7 +270,7 @@ test("a harmless click that showed nothing isn't handed on to be made again", as
     assert.equal((await textSteps("Join the letter", host)).answer, "Done");
     assert.deepEqual(log.acts, ["click Join"]);
   }
-  // Something did change, so a second click can be what they want.
+  // Something did change, so a second click is what they want.
   const moved = computer(
     [...stays, [...stays[0], row("text", "Song 2", 10, 90)]],
     [...twice],
@@ -278,10 +278,8 @@ test("a harmless click that showed nothing isn't handed on to be made again", as
       plans: Array(2).fill(plan([click("e1")], true)),
     },
   );
-  assert.equal(
-    (await textSteps("Skip two songs", moved.host)).look,
-    "repeats itself",
-  );
+  assert.equal((await textSteps("Skip two songs", moved.host)).answer, "Done");
+  assert.deepEqual(moved.log.acts, ["click Join", "click Join"]);
 });
 
 test("a box counts as ticked only if its own state says so", async () => {
@@ -526,6 +524,18 @@ test("a plan has to call its target by the right name", async () => {
   ]);
 });
 
+test("a row number can be called a row", async () => {
+  const { host, log } = computer([[row("button", "1", 0, 10)]], [["several"]], {
+    plans: [
+      {
+        steps: [{ do: "click", name: "row 1", id: "e1", text: "" }],
+        complete: true,
+      },
+    ],
+  });
+  assert.equal((await textSteps("Pick the first row", host)).answer, "Done");
+  assert.deepEqual(log.wrote, [["plan", false]]);
+});
 test("a part of a number is another number", async () => {
   const keys = [row("button", "1", 0, 10), row("button", "2", 100, 10)];
   const step = (name, id) => ({ do: "click", name, id, text: "" });
@@ -537,4 +547,87 @@ test("a part of a number is another number", async () => {
   });
   assert.equal((await textSteps("Type in twelve", host)).answer, "Done");
   assert.deepEqual(log.acts, ["click 1", "click 2"]);
+});
+
+test("a press without a visible result is read once more before anybody doubts it", async () => {
+  const join = row("button", "Join", 0, 10);
+  for (const [after, sure] of [
+    [[join, row("text", "Welcome", 0, 60)], true],
+    // Being pressed can move a button. That says nothing.
+    [[{ ...join, y: 12 }], false],
+  ]) {
+    const { host } = computer([[join], after], [["click", "Join", 0.95]]);
+    let quiet = "Join";
+    host.quiet = () => quiet;
+    host.noticed = () => (quiet = null);
+    assert.equal((await textSteps("Sign me up", host)).answer, "Done");
+    assert.equal(quiet, sure ? null : "Join");
+  }
+});
+test("a plan with nothing left to do ends there, unless more was asked for", async () => {
+  const screen = [[row("button", "Join", 0, 10)]];
+  for (const [last, ended] of [
+    [0.6, true],
+    [0.3, false],
+  ]) {
+    const nothing = { steps: [], complete: false, answer: "" };
+    const { host, log } = computer(
+      screen,
+      [["click", "Join", last], ["several"]],
+      { plans: [nothing, nothing] },
+    );
+    const { answer, look } = await textSteps("Sign me up", host);
+    assert.deepEqual(
+      [answer, look],
+      ended ? ["Done", undefined] : [undefined, "no plan"],
+    );
+    assert.deepEqual(log.acts, ["click Join"]);
+  }
+});
+
+test("a button is pressed as often as was asked, as long as that shows", async () => {
+  const next = row("button", "Next", 0, 10);
+  const pages = ["One", "Two", "Three", "Four"].map((name) => [
+    next,
+    row("text", name, 0, 60),
+  ]);
+  const { host, log } = computer(pages, [
+    ["click", "Next"],
+    ["click", "Next"],
+    ["click", "Next", 0.95],
+  ]);
+  let noticed = 0;
+  host.noticed = () => noticed++;
+  assert.equal((await textSteps("Go to the last page", host)).answer, "Done");
+  assert.deepEqual(log.acts, ["click Next", "click Next", "click Next"]);
+  assert.equal(noticed, 2);
+
+  // A tab that says how much memory it needs is no result.
+  const tab = (name) => [next, row("tab", name, 0, 0)];
+  const other = computer(
+    [tab("Tour"), tab("Tour, 210 MB")],
+    [["click", "Next", 0.95]],
+  );
+  other.host.noticed = () => assert.fail("a tab counted");
+  other.host.quiet = () => "Next";
+  await textSteps("Go on", other.host);
+});
+
+test("a plan that lists what was just done isn't done again", async () => {
+  const sheet = [row("button", "1", 0, 90), row("button", "Bold", 0, 10)];
+  const steps = [
+    { do: "click", name: "1", id: "e2", text: "" },
+    { do: "click", name: "Bold", id: "e1", text: "" },
+  ];
+  const { host, log } = computer([sheet], [["several"], ["several"]], {
+    plans: [
+      { steps, complete: false },
+      { steps, complete: true },
+    ],
+  });
+  assert.equal(
+    (await textSteps("Make the first row bold", host)).answer,
+    "Done",
+  );
+  assert.deepEqual(log.acts, ["click 1", "click Bold"]);
 });

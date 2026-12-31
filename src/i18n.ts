@@ -226,6 +226,8 @@ const korean = {
   Discard: "그만두기",
   "Ask me again": "다시 물어보기",
   "Did that work?": "제대로 되었나요?",
+  "I pressed {name} once. Check whether it worked before trying again.":
+    "{name} 버튼을 한 번 눌렀습니다. 다시 시도하기 전에 제대로 되었는지 확인하세요.",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky가 결과를 확인하지 못했습니다. 두 번 클릭하지 않도록 멈췄습니다.",
   "Look again": "다시 보기",
@@ -1124,6 +1126,8 @@ const simplifiedChinese = {
   Discard: "放弃",
   "Ask me again": "再问我一次",
   "Did that work?": "成功了吗？",
+  "I pressed {name} once. Check whether it worked before trying again.":
+    "已按下“{name}”一次。再次尝试前，请先确认是否成功。",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky 无法确认结果。为避免重复点按，它已停止。",
   "Look again": "再看一次",
@@ -2049,6 +2053,8 @@ const traditionalChinese = {
   Discard: "放棄",
   "Ask me again": "再問我一次",
   "Did that work?": "成功了嗎？",
+  "I pressed {name} once. Check whether it worked before trying again.":
+    "已按下「{name}」一次。再次嘗試前，請先確認是否成功。",
   "Opensky couldn’t confirm the result. It stopped to avoid a second click.":
     "Opensky 無法確認結果。為避免重複點按，它已停止。",
   "Look again": "再看一次",

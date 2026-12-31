@@ -26,6 +26,8 @@ const elsewhere =
   "Something else may have the keyboard now. Inspect the new image before continuing.";
 const changed =
   "The screen changed. Check the result in the new image before continuing.";
+const pressedOnce =
+  "You already pressed that button for this request, and nothing shows that it needs another press. It was not pressed again. Never press it again, also not with a key or at another point. Look at the new image. If the rest of the request is still open, do that. Otherwise say in one short sentence what you pressed, and that the person should check whether it worked.";
 const safeKey =
   /^(?:tab|shift\+tab|escape|left|right|up|down|home|end|pageup|pagedown|primary\+[lfta=\-1-9]|ctrl\+(?:shift\+)?tab)$/i;
 
@@ -39,6 +41,11 @@ function centerButton(step, item) {
     Math.abs(step.y - item.y) <= 1
   );
 }
+// A second one of these costs money or reaches somebody twice, whatever the
+// screen shows meanwhile.
+const once = new Set(["pay", "send"]);
+// These press the button that was just clicked.
+const presses = /^(?:enter|return|space)$/i;
 // Only a plain click has a predictable effect on these controls. A selected
 // radio button or tab stays selected. A toggle or submenu changes direction.
 function expectedState(step, control) {
@@ -207,6 +214,46 @@ interface BeforeAction {
   place?: unknown;
   watch?: unknown;
 }
+interface Push {
+  window?: string;
+  id?: string;
+  name: string;
+  state: unknown;
+  point: any;
+  box?: object | null;
+  // The controls whose own look says nothing about a result: this one, the other
+  // buttons and the text box that had the keyboard. A ring moves between them.
+  except: object[];
+  kind: string | null;
+  // It got through to the app.
+  sent?: boolean;
+  // Something besides the button itself looked different afterwards.
+  shown?: boolean;
+  // No other input came after it.
+  latest?: boolean | null;
+  // The picture from before, while a late result can still show.
+  frame?: string | null;
+}
+const boxOf = (item) => ({
+  x: item.left,
+  y: item.top,
+  w: item.w,
+  h: item.h,
+});
+// The page itself or a pane can have the keyboard too. What a press does shows
+// up in there, so it isn't a box whose own look says nothing.
+const textBox = (field, { x, y }) =>
+  field &&
+  field.w * field.h < 250_000 &&
+  !(
+    x >= field.x &&
+    y >= field.y &&
+    x <= field.x + field.w &&
+    y <= field.y + field.h
+  )
+    ? field
+    : null;
+const stateOf = (item) => item?.target.control.state ?? null;
 class Guard {
   declare reviewMode: () => "all" | "matters" | "never";
   declare controller: AbortController;
@@ -218,6 +265,18 @@ class Guard {
   declare attempt;
   declare retryPoint;
   declare stalled;
+  // The buttons pressed for this request, and whether anything showed for it.
+  // A scroll or another look doesn't make up for a press that showed nothing.
+  declare pushed: Push[];
+  declare pushing: Push | null;
+  declare refused: number;
+  declare beyond: (old: string, now: string, except?: object[]) => boolean;
+  declare besides: (
+    old: string,
+    now: string,
+    box: object,
+    except: object[],
+  ) => boolean;
   // The middle of the web page that was read last, and how high it shows.
   declare viewed: { x: number; y: number; height: number } | null;
   declare blocked: boolean;
@@ -278,6 +337,10 @@ class Guard {
     read,
     approve,
     patchMatches,
+    // Whether anything but that box looks different.
+    beyond = (old, now, _except?: object[]) => old !== now,
+    // Whether something on the line of that button does.
+    besides = (..._: unknown[]): boolean => false,
     leftText = (old, now, area, _text?: string) =>
       !patchMatches(old, now, { action: "type" }, area),
     movement,
@@ -309,6 +372,8 @@ class Guard {
       read,
       approve,
       patchMatches,
+      beyond,
+      besides,
       leftText,
       movement,
       scrollChanged,
@@ -349,6 +414,9 @@ class Guard {
     this.observation = this.retry = this.cached = this.attempt = null;
     this.retryPoint = null;
     this.stalled = [];
+    this.pushed = [];
+    this.pushing = null;
+    this.refused = 0;
     this.viewed = null;
     this.blocked = false;
     this.reason = null;
@@ -451,10 +519,73 @@ class Guard {
     this.reason = this.retry = this.retryPoint = this.awaited = null;
     this.stalled = [];
   }
-  // New words came up right after a click, so it did something. The same click
-  // still isn't repeated, but it's no longer one of several that led nowhere.
+  // New words came up right after a click, so it did something, also if that was
+  // too small for a picture.
   noticed() {
-    if (!this.lost && !this.strayed) this.stalled = [];
+    if (this.lost || this.strayed) return;
+    this.stalled = [];
+    const last = this.pushed.at(-1);
+    if (!last?.latest) return;
+    last.shown = true;
+    if (this.reason === "click") this.settled();
+    this.retry = this.retryPoint = null;
+  }
+  // The name of the button that was pressed last, if the press got through and
+  // only its result is in doubt. Then there's nothing to stop for.
+  get quiet() {
+    const last = this.pushed.at(-1);
+    return last?.latest &&
+      last.sent &&
+      this.reason === "click" &&
+      !this.lost &&
+      !this.strayed
+      ? last.name
+      : null;
+  }
+  // The person hears about that press in words of its own.
+  settled() {
+    if (this.lost || this.strayed) return;
+    this.unseen = this.unverified = this.unverifiedClick = false;
+    this.reason = this.awaited = null;
+  }
+  // Whether this would press a button again that was already pressed.
+  pressesAgain(step, item, kind) {
+    const known = (p: Push) =>
+      item
+        ? p.window === item.target.window && p.id === item.target.control.id
+        : !p.id && repeats(signature(step), p.point);
+    if (step.action === "press") {
+      const last = this.pushed.at(-1);
+      return (
+        !!last?.latest && !last.shown && presses.test(String(step.text).trim())
+      );
+    }
+    if (step.action !== "click") return false;
+    const before = this.pushed.find(known);
+    if (!before) return false;
+    // “Follow” that says “Following” by now is another button.
+    if (item && (before.name !== item.name || before.state !== stateOf(item)))
+      return false;
+    return !before.shown || once.has(before.kind) || once.has(kind);
+  }
+  // Remember a press as soon as it can have been sent.
+  push(step) {
+    const last = this.pushed.at(-1);
+    const now = this.pushing;
+    this.pushing = null;
+    if (last) {
+      last.frame = null;
+      // Moving around the page doesn't answer whether the press worked.
+      if (step.action !== "scroll") last.latest = null;
+    }
+    // Other words make another message, and another app has other buttons.
+    if (["type", "open"].includes(step.action)) this.pushed = [];
+    if (!now || step.action !== "click") return null;
+    this.pushed = this.pushed.filter(
+      (p) => p.id !== now.id || (!p.id && !repeats(p.point, now.point)),
+    );
+    this.pushed.push(now);
+    return now;
   }
   // The words and boxes in the window with the keyboard too, or null if they
   // can't be read. Only for somebody who turned that on.
@@ -831,6 +962,11 @@ class Guard {
   }
   // An app can react after the time it was given. Its result still counts then.
   notice(frame) {
+    const push = this.pushed.at(-1);
+    if (push?.frame && this.beyond(push.frame, frame, push.except)) {
+      push.shown = true;
+      push.frame = null;
+    }
     const seen = !this.lost && this.awaited?.(frame);
     if (!seen || (seen === "elsewhere" && this.unverified)) return;
     this.awaited = this.reason = null;
@@ -982,6 +1118,33 @@ class Guard {
     // Clicking Allow, or pressing its shortcut, is the person's doing too, but
     // it changes nothing else.
     let allowed;
+    // Before anybody is asked about it.
+    if (this.pressesAgain(step, item, kind)) {
+      trace("pressed already");
+      this.blocked = true;
+      this.reason ??= "click";
+      throw Object.assign(
+        Error("Paused · That action had no visible effect."),
+        { repeated: item?.name || this.pushed.at(-1)?.name || true },
+      );
+    }
+    this.pushing =
+      step.action === "click" && (item?.role === "button" || once.has(kind))
+        ? {
+            window: item?.target.window,
+            id: item?.target.control.id,
+            name: item?.name ?? "",
+            state: stateOf(item),
+            point: signature(step),
+            box: item && boxOf(item),
+            except: [
+              ...((await observation?.map) ?? []).map(boxOf),
+              textBox((await observation?.focus)?.field, step),
+            ].filter(Boolean),
+            kind,
+            latest: true,
+          }
+        : null;
     if (review && (requireReview || this.asks(step, item, kind))) {
       const typed = this.typed;
       const words = await this.written(app, item);
@@ -1209,6 +1372,7 @@ class Guard {
         throw Error(
           "Paused · Couldn’t confirm this button. No second click was sent.",
         );
+      if (this.pushing) this.pushing.sent = true;
       return { pressed: true, hands };
     }
     return before;
@@ -1348,6 +1512,13 @@ class Guard {
   // steps of this call that came before.
   async lookAgain(error, ran = []) {
     const { signal, capture, observation } = this;
+    // The AI can still finish the request, or say what it did. Only once.
+    if (error?.repeated && !this.refused++ && !this.scope?.active) {
+      this.blocked = false;
+      this.skipped = true;
+      this.newest = this.cached = null;
+      return pressedOnce;
+    }
     const { step, area, lively, pressed } = error?.redrawn ?? {};
     if (
       !step ||
@@ -1573,6 +1744,8 @@ class Guard {
     const { signal, observation } = this;
     const earlier = this.hoverFrame(step) || observation?.frame;
     this.hovered = null;
+    const push = this.push(step);
+    if (push && arrived) push.sent = true;
     if (!observation) return "";
     let hands;
     const next = async () => {
@@ -1732,6 +1905,28 @@ class Guard {
       signal.throwIfAborted();
       unconfirmed = matches !== true;
     }
+    if (push) {
+      // Right next to the button, a small change is enough.
+      const besides =
+        !!push.sent &&
+        !!push.box &&
+        this.besides(earlier, frame, push.box, push.except);
+      if (besides) same = false;
+      push.shown =
+        besides ||
+        (expected != null && !unconfirmed) ||
+        this.beyond(earlier, frame, push.except);
+      // An app can also react later, so compare again then.
+      if (!push.shown) push.frame = earlier;
+      // Something else happened, so an earlier button may be needed once more.
+      else this.pushed = [push];
+    } else if (
+      // Such as another row of a list. A click into a text box does nothing yet.
+      step.action.includes("click") &&
+      !at?.field &&
+      this.beyond(earlier, frame)
+    )
+      this.pushed = [];
     let sent = same && local && arrived && expected == null;
     // Linux doesn't count the person's clicks. They may have chosen another chat
     // or window meanwhile, and the text must not follow them there. If they can

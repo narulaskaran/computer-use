@@ -52,7 +52,7 @@ function loadReview() {
   );
   return module.exports;
 }
-const { patchMatches, leftText, movement } = loadReview();
+const { patchMatches, besides, leftText, movement } = loadReview();
 
 // Places are in the units of the screen, as the system reports them.
 const box = (x, y, width, height) => ({ x, y, width, height });
@@ -2086,4 +2086,61 @@ test("an address bar that redraws itself still gets the keys", async () => {
     },
   });
   await assert.rejects(asked.guard.before(enter, fine), changed);
+});
+
+test("what changes beside a button counts, but no ring, caret or clock", () => {
+  // In thousandths of the screen, as controls and steps are.
+  const at = ({ x, y, width, height }) => ({
+    x: x / 1.44,
+    y: y / 0.9,
+    w: width / 1.44,
+    h: height / 0.9,
+  });
+  let count = 0;
+  const draw = (...shapes) => {
+    const bitmap = Buffer.alloc(size.width * size.height * 4, 240);
+    const fill = (x, y, width, height) => {
+      for (let row = y / 2; row < (y + height) / 2; row++)
+        bitmap.fill(
+          20,
+          (row * size.width + x / 2) * 4,
+          (row * size.width + (x + width) / 2) * 4,
+        );
+    };
+    for (const { x, y, width, height, ring } of shapes)
+      if (!ring) fill(x, y, width, height);
+      else {
+        fill(x - 4, y - 4, width + 8, 4);
+        fill(x - 4, y + height, width + 8, 4);
+        fill(x - 4, y, 4, height);
+        fill(x + width, y, 4, height);
+      }
+    const name = "drawn " + count++;
+    pictures.set(name, bitmap);
+    return name;
+  };
+  const ring = (b) => ({ ...b, ring: true });
+  const plus = box(700, 400, 60, 40),
+    minus = box(560, 400, 60, 40),
+    field = box(300, 400, 200, 40);
+  const digit = box(640, 408, 16, 24),
+    caret = box(520, 408, 4, 24),
+    clock = box(1300, 4, 120, 16);
+  const except = [plus, minus, field].map(at);
+  const before = draw(ring(field), ring(minus));
+  const counts = (...shapes) =>
+    besides(before, draw(...shapes), at(plus), except);
+  assert.equal(counts(ring(plus), digit), true);
+  // The ring left the text box and the other button for this one.
+  assert.equal(counts(ring(plus)), false);
+  assert.equal(counts(ring(field), ring(minus), caret), false);
+  assert.equal(counts(ring(field), ring(minus), clock), false);
+  assert.equal(besides(before, before, at(plus), except), false);
+  // The same for the picture as a whole, which needs more than a digit.
+  const whole = (now, boxes) =>
+    patchMatches(before, now, { action: "wait" }, undefined, undefined, boxes);
+  const moved = draw(ring(plus));
+  assert.equal(whole(moved), false);
+  assert.equal(whole(moved, except), true);
+  assert.equal(whole(draw(ring(plus), box(300, 600, 300, 100)), except), false);
 });

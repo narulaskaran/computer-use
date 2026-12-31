@@ -235,6 +235,7 @@ function startDesktop() {
     approve,
     difference,
     patchMatches,
+    besides,
     leftText,
     movement,
     reviewing,
@@ -804,6 +805,9 @@ function startDesktop() {
         area,
         mac && windowOnly.active && windowOnly.pin?.frame,
       ),
+    beyond: (old, now, except) =>
+      !patchMatches(old, now, { action: "wait" }, undefined, undefined, except),
+    besides,
     leftText,
     movement,
   });
@@ -3597,13 +3601,20 @@ function startDesktop() {
         if (guard.unfinished && /^done[.!]?$/i.test(message))
           return stop("Paused · The target changed. Ask again.");
         // After doing something, a few words are enough. An answer stays open.
-        const end = () =>
-          finish(
+        const end = () => {
+          // It wanted to press a button again, and was told not to.
+          const name = guard.refused && guard.quiet;
+          if (name) {
+            guard.settled();
+            return finish(doubt(name), "reply");
+          }
+          return finish(
             tr(message),
             acted && message.length <= 48 && !/[\n?]/.test(message)
               ? "done"
               : "reply",
           );
+        };
         // A workflow stopped at the step it couldn't confirm. That stays so.
         if (!guard.uncertain || lesson || ranHere(request)) return end();
         const token = epoch;
@@ -4383,6 +4394,11 @@ function startDesktop() {
     !windowOnly.active &&
     reviewMode() !== "all" &&
     !!readKey("openrouter", config, safeStorage, {});
+  // For a button that the app took, while nobody saw what came of it.
+  const doubt = (name) =>
+    tr("I pressed {name} once. Check whether it worked before trying again.", {
+      name,
+    });
   // Do the request with the words on the screen. A message leaves the rest to
   // the AI that sees it.
   async function byWords(message, { signal, check, aside, select }) {
@@ -4441,7 +4457,7 @@ function startDesktop() {
       }
     };
     const { local }: typeof import("./commands") = require("./commands");
-    const result = await recent.ask(message, {
+    const asking = recent.ask(message, {
       ...textModels({
         key,
         signal,
@@ -4469,12 +4485,28 @@ function startDesktop() {
       alive: () => !signal.aborted,
       ticked: () => guard.ticked(),
       noticed: () => guard.noticed(),
+      quiet: () => guard.quiet,
+    });
+    const result = await asking.catch((error) => {
+      check();
+      if (typeof error.repeated !== "string") throw error;
+      guard.blocked = false;
+      return { answer: "", once: error.repeated };
     });
     check();
-    if ("answer" in result)
+    if ("answer" in result) {
+      // The app took the press, so this isn't a failure. But nobody saw a result.
+      const name = guard.quiet ?? result.once;
+      if (name) {
+        guard.settled();
+        const { answer, once } = result;
+        const more = !once && answer !== "Done" && answer;
+        return { answer: [more, doubt(name)].filter(Boolean).join("\n") };
+      }
       return {
         answer: result.answer === "Done" ? tr("Done") : result.answer,
       };
+    }
     return result.message === message ? false : result;
   }
   async function run(input, command?) {
