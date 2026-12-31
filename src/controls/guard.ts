@@ -240,6 +240,19 @@ const boxOf = (item) => ({
   w: item.w,
   h: item.h,
 });
+// The page itself or a pane can have the keyboard too. What a press does shows
+// up in there, so it isn't a box whose own look says nothing.
+const textBox = (field, { x, y }) =>
+  field &&
+  field.w * field.h < 250_000 &&
+  !(
+    x >= field.x &&
+    y >= field.y &&
+    x <= field.x + field.w &&
+    y <= field.y + field.h
+  )
+    ? field
+    : null;
 const stateOf = (item) => item?.target.control.state ?? null;
 class Guard {
   declare reviewMode: () => "all" | "matters" | "never";
@@ -1126,7 +1139,7 @@ class Guard {
             box: item && boxOf(item),
             except: [
               ...((await observation?.map) ?? []).map(boxOf),
-              (await observation?.focus)?.field,
+              textBox((await observation?.focus)?.field, step),
             ].filter(Boolean),
             kind,
             latest: true,

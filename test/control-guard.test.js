@@ -1463,6 +1463,31 @@ test("a small change next to a button counts, but not for paying again", async (
     );
   }
 });
+test("only a text box with the keyboard is no part of the result, not the page", async () => {
+  const boxes = {
+    // As a web page on a Mac answers when nothing in it has the keyboard.
+    page: { x: 0, y: 0, w: 1000, h: 1000 },
+    // The button isn't in this one.
+    pane: { x: 0, y: 0, w: 900, h: 480 },
+    dialog: { x: 400, y: 400, w: 200, h: 200 },
+    text: { x: 100, y: 100, w: 300, h: 40 },
+  };
+  for (const [name, box] of Object.entries(boxes)) {
+    const { go, guard, press } = pushing("Delete");
+    guard.focused = async () => ({
+      window: "window",
+      frame: null,
+      field: { id: name, ...box },
+    });
+    const ignored = [];
+    guard.besides = (_old, _now, _box, except) => {
+      ignored.push(...except.map((b) => b.id).filter(Boolean));
+      return false;
+    };
+    await go(press, "second");
+    assert.deepEqual(ignored, name === "text" ? ["text"] : [], name);
+  }
+});
 test("new words after a press allow the next one", async () => {
   const { go, guard, press } = pushing("+");
   await go(press);
