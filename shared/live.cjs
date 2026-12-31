@@ -2,8 +2,8 @@
 // Usage: node shared/live.cjs [repetitions] [task,task] [words]. It uses a
 // temporary profile and disposable windows, and takes the keyboard while it runs.
 // "words" turns on "Try words before pictures", in the temporary profile only.
-// The tasks of live-words.cjs are the groups "apps" and "more", and on a Mac
-// "outside" for Chrome, TextEdit and Calculator.
+// The tasks of live-words.cjs are the groups "apps", "more" and "repeat", and
+// on a Mac "outside" for Chrome, TextEdit and Calculator.
 // Pictures leave only while a test page covers the whole display, and on a Mac
 // only the words of the test's own windows can be read at all.
 const assert = require("node:assert/strict"),
@@ -903,7 +903,7 @@ async function main() {
       // Both of these are about the ways that words first replaces.
       const apart = words
         ? ["jev", "ambiguous"].includes(name) ||
-          ["more", "outside"].includes(t.group)
+          ["more", "outside", "repeat"].includes(t.group)
         : t.group;
       if (only ? !only.includes(name) && !only.includes(t.group) : apart)
         continue;
